@@ -1,4 +1,4 @@
-import { apiClient } from './apiClient.ts'
+import { apiClient, type RequestOptions } from './apiClient.ts'
 import type {
   CreateServiceOrderPayload,
   PrintJob,
@@ -10,8 +10,8 @@ import type {
 } from '../types/serviceOrders.ts'
 
 export const serviceOrdersApi = {
-  list() {
-    return apiClient.get<ServiceOrder[]>('/service-orders')
+  list(options: RequestOptions = {}) {
+    return apiClient.get<ServiceOrder[]>('/service-orders', options)
   },
   async create(payload: CreateServiceOrderPayload) {
     const result = await apiClient.post<ServiceOrderCreateResponse>(

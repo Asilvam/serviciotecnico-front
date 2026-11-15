@@ -1,9 +1,9 @@
-import { apiClient } from './apiClient.ts'
+import { apiClient, type RequestOptions } from './apiClient.ts'
 import type { Technician, TechnicianPayload } from '../types/technicians.ts'
 
 export const techniciansApi = {
-  list() {
-    return apiClient.get<Technician[]>('/technicians')
+  list(options: RequestOptions = {}) {
+    return apiClient.get<Technician[]>('/technicians', options)
   },
   create(payload: TechnicianPayload) {
     return apiClient.post<Technician>('/technicians', payload)

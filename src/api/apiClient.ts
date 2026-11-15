@@ -12,7 +12,7 @@ export class ApiError extends Error {
   }
 }
 
-type RequestOptions = {
+export type RequestOptions = {
   headers?: Record<string, string>
   requiresAuth?: boolean
   cacheTtlMs?: number

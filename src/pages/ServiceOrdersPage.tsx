@@ -1,16 +1,17 @@
+import { priorityLabels } from '../utils/orderPriorityLabels.ts'
+import { loadOrderResources } from '../api/orderResources.ts'
+import { startLoadingAlert } from '../ui/loadingAlert.ts'
 import { createRoot, type Root } from 'react-dom/client'
 import SearchSelect from '../components/SearchSelect.tsx'
 import { orderStatusLabels as statusLabels, orderStatusOptions, technicianStatusTransitions } from '../utils/orderStatusOptions.ts'
 import DeviceSelector from '../components/DeviceSelector.tsx'
 import ListLoadingState from '../components/ListLoadingState.tsx'
-import { useCallback, useEffect, useMemo, useState, type ComponentProps } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type ComponentProps } from 'react'
 import Swal from 'sweetalert2'
 import AdminLayout from '../components/AdminLayout.tsx'
 import ActionIcon from '../components/ActionIcon.tsx'
 import { customersApi } from '../api/customersApi.ts'
-import { productsApi } from '../api/productsApi.ts'
 import { serviceOrdersApi } from '../api/serviceOrdersApi.ts'
-import { techniciansApi } from '../api/techniciansApi.ts'
 import type {
   CreateServiceOrderPayload,
   PrinterProfile,
@@ -35,12 +36,6 @@ import {
 } from '../utils/chileDateTime.ts'
 import { formatChileanRut } from '../utils/chileanRut.ts'
 
-const priorityLabels: Record<ServiceOrderPriority, string> = {
-  low: 'Baja',
-  medium: 'Media',
-  high: 'Alta',
-  urgent: 'Urgente',
-}
 
 const terminalPrintStatuses = new Set<PrintJobStatus>([
   'sent_to_printer',
@@ -637,32 +632,52 @@ export default function ServiceOrdersPage() {
     }, 0)
   }, [formState.items])
 
-  const loadOrders = useCallback(async () => {
+  const [exporting, setExporting] = useState(false)
+  const exportInProgress = useRef(false)
+  const mounted = useRef(true)
+  useEffect(() => { mounted.current = true; return () => { mounted.current = false } }, [])
+  const exportOrders = async () => {
+    if (status !== 'idle' || !filteredOrders.length || exportInProgress.current) return
+    exportInProgress.current = true
+    setExporting(true)
+    const finish = startLoadingAlert('Preparando Excel…')
+    try {
+      const { createServiceOrdersExcel, downloadServiceOrdersExcel } = await import('../utils/serviceOrdersExcel.ts')
+      const file = await createServiceOrdersExcel(filteredOrders.map(order => ({ ...order,
+        customerName: customersById[order.customerId]?.name || order.customerName || 'Cliente no disponible',
+        technicianName: (order.technicianId ? techniciansById[order.technicianId]?.name || order.technicianName : undefined) || 'Sin asignar',
+      })), { search: query, state: statusFilter === 'all' ? 'Todos los estados' : statusLabels[statusFilter] })
+      if (mounted.current) downloadServiceOrdersExcel(file)
+    } catch (error) {
+      finish()
+      if (mounted.current) await Swal.fire({ icon: 'error', title: 'No se pudo exportar', text: error instanceof Error ? error.message : 'Intenta nuevamente.', confirmButtonColor: '#2c5f7c' })
+    } finally {
+      finish()
+      exportInProgress.current = false
+      if (mounted.current) setExporting(false)
+    }
+  }
+
+  const loadOrders = useCallback((signal?: AbortSignal, bypassCache = false) => {
+    return loadOrderResources(isTechnician, signal, bypassCache).then(data => {
+      if (signal?.aborted) return
+      setOrders(data.orders)
+      setProducts(data.products)
+      setCustomers(data.customers)
+      setTechnicians(data.technicians)
+      setStatus('idle')
+    }, (error: unknown) => {
+      if (signal?.aborted) return
+      setErrorMessage(error instanceof Error ? error.message : 'No fue posible cargar las órdenes de servicio.')
+      setStatus('error')
+    })
+  }, [isTechnician])
+
+  const refreshOrders = () => {
     setStatus('loading')
     setErrorMessage('')
-    try {
-      const [data, productsData] = await Promise.all([
-        serviceOrdersApi.list(),
-        productsApi.list(),
-      ])
-      setOrders(data)
-      setProducts(productsData)
-      if (!isTechnician) {
-        const [customersData, techniciansData] = await Promise.all([
-          customersApi.list(),
-          techniciansApi.list(),
-        ])
-        setCustomers(customersData)
-        setTechnicians(techniciansData)
-      }
-      setStatus('idle')
-    } catch (error) {
-      const message =
-        error instanceof Error ? error.message : 'No fue posible cargar las ordenes de servicio.'
-      setErrorMessage(message)
-      setStatus('error')
-    }
-  }, [isTechnician])
+    void loadOrders(undefined, true)
+  }
 
   const openCreatePanel = () => {
     setSelectedOrder(null)
@@ -1014,39 +1029,10 @@ export default function ServiceOrdersPage() {
   }
 
   useEffect(() => {
-    let cancelled = false
-
-    const loadInitialOrders = async () => {
-      try {
-        const [data, productsData] = await Promise.all([
-          serviceOrdersApi.list(),
-          productsApi.list(),
-        ])
-        const directoryData = isTechnician
-          ? null
-          : await Promise.all([customersApi.list(), techniciansApi.list()])
-        if (cancelled) return
-        setOrders(data)
-        setProducts(productsData)
-        if (directoryData) {
-          setCustomers(directoryData[0])
-          setTechnicians(directoryData[1])
-        }
-        setStatus('idle')
-      } catch (error) {
-        if (cancelled) return
-        const message =
-          error instanceof Error ? error.message : 'No fue posible cargar las ordenes de servicio.'
-        setErrorMessage(message)
-        setStatus('error')
-      }
-    }
-
-    void loadInitialOrders()
-    return () => {
-      cancelled = true
-    }
-  }, [isTechnician])
+    const abort = new AbortController()
+    void loadOrders(abort.signal)
+    return () => abort.abort()
+  }, [loadOrders])
 
   return (
     <AdminLayout
@@ -1069,9 +1055,14 @@ export default function ServiceOrdersPage() {
             onChange={(event) => setQuery(event.target.value)}
           />
         </label>
-        <button className="btn btn-ghost" type="button" onClick={loadOrders}>
-          Actualizar lista
+        <div className="order-toolbar-actions">
+        <button className="btn btn-secondary" type="button" disabled={status !== 'idle' || exporting || !filteredOrders.length} onClick={() => { void exportOrders() }}>
+          {exporting ? 'Preparando Excel…' : `Exportar a Excel (${filteredOrders.length})`}
         </button>
+        <button className="btn btn-ghost" type="button" disabled={status === 'loading'} onClick={refreshOrders}>
+          <span aria-hidden="true">↻</span> Actualizar
+        </button>
+        </div>
       </div>
 
       <div className="order-state-filters" role="group" aria-label="Filtrar por estado de la OT">
@@ -1090,7 +1081,7 @@ export default function ServiceOrdersPage() {
       {status === 'error' && (
         <div className="state-card state-error">
           <p>{errorMessage}</p>
-          <button className="btn btn-secondary" type="button" onClick={loadOrders}>
+          <button className="btn btn-secondary" type="button" onClick={refreshOrders}>
             Reintentar
           </button>
         </div>
