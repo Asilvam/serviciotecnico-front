@@ -1404,3 +1404,6 @@
 .footer-version { display: inline-flex; flex-wrap: wrap; justify-content: flex-end; gap: 4px 12px; font-variant-numeric: tabular-nums; }
 
 .order-toolbar-actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 10px; margin-left: auto; }
+
+.order-pagination { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 12px; margin-top: 16px; font-size: .9rem; }
+.order-pagination-controls { display: flex; align-items: center; flex-wrap: wrap; gap: 12px; }

@@ -1,3 +1,4 @@
+import { paginateOrders } from '../utils/orderPagination.ts'
 import { priorityLabels } from '../utils/orderPriorityLabels.ts'
 import { loadOrderResources } from '../api/orderResources.ts'
 import { startLoadingAlert } from '../ui/loadingAlert.ts'
@@ -248,6 +249,7 @@ export default function ServiceOrdersPage() {
   const [status, setStatus] = useState<'idle' | 'loading' | 'error'>('loading')
   const [errorMessage, setErrorMessage] = useState('')
   const [query, setQuery] = useState('')
+  const [requestedPage, setRequestedPage] = useState(1)
   const [statusFilter, setStatusFilter] = useState<ServiceOrderStatus | 'all'>('all')
   const [statusChangingId, setStatusChangingId] = useState<string | null>(null)
   const [panelOpen, setPanelOpen] = useState(false)
@@ -624,6 +626,8 @@ export default function ServiceOrdersPage() {
       )
     })
   }, [orders, query, statusFilter, customersById, resolveCustomerName, resolveTechnicianName])
+
+  const pagination = paginateOrders(filteredOrders, requestedPage)
 
   const itemsTotal = useMemo(() => {
     return (formState.items ?? []).reduce((sum, item) => {
@@ -1052,7 +1056,7 @@ export default function ServiceOrdersPage() {
             type="search"
             placeholder="Folio, cliente, equipo o estado"
             value={query}
-            onChange={(event) => setQuery(event.target.value)}
+            onChange={(event) => { setQuery(event.target.value); setRequestedPage(1) }}
           />
         </label>
         <div className="order-toolbar-actions">
@@ -1070,7 +1074,7 @@ export default function ServiceOrdersPage() {
         {(['all', ...Object.keys(statusLabels)] as (ServiceOrderStatus | 'all')[]).map(value => {
           const count = value === 'all' ? orders.length : orders.filter(order => (order.status ?? 'pending') === value).length
           const label = value === 'all' ? 'Todas' : statusLabels[value]
-          return <button key={value} type="button" className={`order-state-filter${statusFilter === value ? ' is-selected' : ''}`} aria-pressed={statusFilter === value} aria-label={`${label}: ${count} órdenes`} onClick={() => setStatusFilter(value)}><span>{label}</span><span className="order-state-count">{count}</span></button>
+          return <button key={value} type="button" className={`order-state-filter${statusFilter === value ? ' is-selected' : ''}`} aria-pressed={statusFilter === value} aria-label={`${label}: ${count} órdenes`} onClick={() => { setStatusFilter(value); setRequestedPage(1) }}><span>{label}</span><span className="order-state-count">{count}</span></button>
         })}
       </div>
 
@@ -1090,7 +1094,7 @@ export default function ServiceOrdersPage() {
       {status === 'idle' && filteredOrders.length === 0 && (
         <div className="state-card">
           <p>{orders.length ? 'No hay órdenes que coincidan con los filtros.' : isTechnician ? 'No tienes ordenes asignadas.' : 'No hay ordenes de servicio activas.'}</p>
-          {orders.length > 0 && <button className="btn btn-ghost" type="button" onClick={() => { setQuery(''); setStatusFilter('all') }}>Limpiar filtros</button>}
+          {orders.length > 0 && <button className="btn btn-ghost" type="button" onClick={() => { setQuery(''); setStatusFilter('all'); setRequestedPage(1) }}>Limpiar filtros</button>}
           {canCreate && !orders.length && <button className="btn btn-secondary" type="button" onClick={openCreatePanel}>
             Crear primera orden
           </button>}
@@ -1112,7 +1116,7 @@ export default function ServiceOrdersPage() {
               </tr>
             </thead>
             <tbody>
-              {filteredOrders.map((order) => (
+              {pagination.items.map((order) => (
                 <tr key={resolveOrderId(order) || `${order.customerId}-${order.deviceType}`}>
                   <td className="cell-date">{formatChileDate(order.createdAt)}</td>
                   <td className="col-order">
@@ -1197,6 +1201,17 @@ export default function ServiceOrdersPage() {
             </tbody>
           </table>
         </div>
+      )}
+
+      {status === 'idle' && filteredOrders.length > 0 && (
+        <nav className="order-pagination" aria-label="Paginación de órdenes">
+          <span aria-live="polite">Mostrando {pagination.first}–{pagination.last} de {filteredOrders.length} órdenes</span>
+          <div className="order-pagination-controls">
+            <button className="btn btn-ghost btn-small" type="button" disabled={pagination.page === 1} onClick={() => setRequestedPage(pagination.page - 1)}>Anterior</button>
+            <span>Página {pagination.page} de {pagination.totalPages}</span>
+            <button className="btn btn-ghost btn-small" type="button" disabled={pagination.page === pagination.totalPages} onClick={() => setRequestedPage(pagination.page + 1)}>Siguiente</button>
+          </div>
+        </nav>
       )}
 
       {panelOpen && (
