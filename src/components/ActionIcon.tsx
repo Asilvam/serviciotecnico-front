@@ -1,4 +1,4 @@
-export type ActionIconName = 'view' | 'edit' | 'print' | 'disable' | 'delete'
+export type ActionIconName = 'history' | 'view' | 'edit' | 'print' | 'disable' | 'delete'
 
 type ActionIconProps = {
   name: ActionIconName
@@ -17,6 +17,9 @@ export default function ActionIcon({ name }: ActionIconProps) {
       aria-hidden="true"
       focusable="false"
     >
+      {name === 'history' && (
+        <path d="M3 12a9 9 0 1 1 2.7 6.4M3 5v7h7m2-5v5l3 2" />
+      )}
       {name === 'view' && (
         <>
           <path d="M2.5 12s3.5-6 9.5-6 9.5 6 9.5 6-3.5 6-9.5 6-9.5-6-9.5-6Z" />

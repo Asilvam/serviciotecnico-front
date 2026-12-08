@@ -12,6 +12,7 @@ type CustomerTableProps = {
    * Callback invocado cuando el usuario hace clic en el botón de edición de un cliente.
    * @param customer Objeto de datos del cliente seleccionado para editar.
    */
+  onHistory: (customer: Customer) => void
   onEdit: (customer: Customer) => void
   /** Elimina físicamente un cliente sin órdenes asociadas. */
   onPermanentDelete: (customer: Customer) => void
@@ -48,6 +49,7 @@ type CustomerTableProps = {
 export default function CustomerTable({
   customers,
   onEdit,
+  onHistory,
   onPermanentDelete,
   canDeletePermanently,
   resolveCustomerId,
@@ -85,6 +87,13 @@ export default function CustomerTable({
               </td>
               <td>
                 <div className="row-actions">
+                  <button className="btn btn-ghost btn-small btn-icon" type="button"
+                    onClick={() => onHistory(customer)}
+                    disabled={!resolveCustomerId(customer)}
+                    title="Ver historial de reparaciones"
+                    aria-label={`Ver historial de reparaciones de ${customer.name}`}>
+                    <ActionIcon name="history" />
+                  </button>
                   <button
                     className="btn btn-ghost btn-small btn-icon"
                     type="button"

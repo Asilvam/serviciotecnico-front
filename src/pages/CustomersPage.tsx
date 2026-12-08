@@ -1,3 +1,6 @@
+import { useState } from 'react'
+import type { Customer } from '../types/customers.ts'
+import CustomerHistory from './customers/CustomerHistory.tsx'
 import ListLoadingState from '../components/ListLoadingState.tsx'
 import AdminLayout from '../components/AdminLayout.tsx'
 import { useCustomers } from './customers/useCustomers.ts'
@@ -7,6 +10,7 @@ import { getSession } from '../auth/session.ts'
 import { hasCapability } from '../auth/capabilities.ts'
 
 export default function CustomersPage() {
+  const [historyCustomer, setHistoryCustomer] = useState<Customer | null>(null)
   const role = getSession()?.role
   const canDeactivate = hasCapability(role, 'deactivate_customers')
   const {
@@ -78,11 +82,16 @@ export default function CustomersPage() {
       {status === 'idle' && filteredCustomers.length > 0 && (
         <CustomerTable
           customers={filteredCustomers}
+          onHistory={setHistoryCustomer}
           onEdit={openEditPanel}
           onPermanentDelete={handlePermanentDelete}
           canDeletePermanently={canDeactivate}
           resolveCustomerId={resolveCustomerId}
         />
+      )}
+
+      {historyCustomer && (
+        <CustomerHistory customer={historyCustomer} customerId={resolveCustomerId(historyCustomer)} onClose={() => setHistoryCustomer(null)} />
       )}
 
       {panelOpen && (

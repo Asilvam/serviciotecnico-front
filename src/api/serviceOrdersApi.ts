@@ -13,6 +13,10 @@ export const serviceOrdersApi = {
   list(options: RequestOptions = {}) {
     return apiClient.get<ServiceOrder[]>('/service-orders', options)
   },
+  listByCustomer(customerId: string, options: RequestOptions = {}) {
+    const query = new URLSearchParams({ customerId })
+    return apiClient.get<ServiceOrder[]>(`/service-orders?${query}`, options)
+  },
   async create(payload: CreateServiceOrderPayload) {
     const result = await apiClient.post<ServiceOrderCreateResponse>(
       '/service-orders',

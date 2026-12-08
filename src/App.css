@@ -1407,3 +1407,14 @@
 
 .order-pagination { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 12px; margin-top: 16px; font-size: .9rem; }
 .order-pagination-controls { display: flex; align-items: center; flex-wrap: wrap; gap: 12px; }
+
+.customer-history:not([open]) { display: none; }
+.customer-history { margin: auto; width: min(720px, calc(100% - 32px)); color: inherit; }
+.customer-history::backdrop { background: rgb(26 35 50 / 55%); }
+.customer-history-list { display: grid; gap: 8px; }
+.customer-history-list details { border: 1px solid var(--border); border-radius: 8px; padding: 12px; background: var(--bg-elevated); }
+.customer-history-list summary { cursor: pointer; line-height: 1.8; }
+.customer-history-list summary > * { display: inline-block; margin-inline-end: 12px; }
+.customer-history-list dl { margin-bottom: 0; }
+.customer-history-list dt { font-weight: 600; }
+.customer-history-list dd { margin: 4px 0 12px; white-space: pre-wrap; overflow-wrap: anywhere; }
