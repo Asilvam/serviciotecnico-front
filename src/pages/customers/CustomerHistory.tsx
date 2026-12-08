@@ -59,11 +59,17 @@ export default function CustomerHistory({ customer, customerId, onClose }: {
           <div className="customer-history-list">
             {history.orders.map(order => (
               <details key={order.id ?? order._id ?? order.orderNumber}>
-                <summary>
-                  <strong>{order.orderNumber || 'Sin folio'}</strong>
-                  <span>{formatChileDate(order.createdAt)}</span>
-                  <span>{[order.deviceType, order.deviceBrand, order.deviceModel].filter(Boolean).join(' · ')}</span>
-                  <span>{orderStatusLabels[order.status ?? 'pending']}</span>
+                <summary className="customer-history-summary">
+                  <div className="customer-history-heading">
+                    <strong>{order.orderNumber || 'Sin folio'}</strong>
+                    <span className={`order-state order-state--${order.status ?? 'pending'}`}>
+                      {orderStatusLabels[order.status ?? 'pending']}
+                    </span>
+                  </div>
+                  <div className="customer-history-meta">
+                    <span>{[order.deviceType, order.deviceBrand, order.deviceModel].filter(Boolean).join(' · ')}</span>
+                    <span>{formatChileDate(order.createdAt)}</span>
+                  </div>
                 </summary>
                 <dl>
                   <dt>Falla informada</dt><dd>{order.problemDescription || 'Sin registro'}</dd>

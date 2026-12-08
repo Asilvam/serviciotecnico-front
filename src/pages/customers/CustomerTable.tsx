@@ -71,28 +71,30 @@ export default function CustomerTable({
             <tr key={resolveCustomerId(customer) || customer.email}>
               <td>
                 <div className="cell-title">{customer.name}</div>
-                <span className="cell-subtitle">{customer.email}</span>
                 <span className="cell-subtitle customer-rut">
-                  {customer.rut ? `RUT ${formatChileanRut(customer.rut)}` : 'RUT pendiente'}
+                  {customer.rut ? `RUT ${formatChileanRut(customer.rut)}` : 'RUT —'}
                 </span>
               </td>
-              <td>{customer.phone || 'Sin telefono'}</td>
-              <td>{customer.address || 'Sin direccion'}</td>
               <td>
-                <span
-                  className={`status-badge ${customer.isActive === false ? 'is-inactive' : 'is-active'}`}
-                >
-                  {customer.isActive === false ? 'No disponible' : 'Disponible'}
-                </span>
+                {customer.phone && <div>{customer.phone}</div>}
+                {customer.email && <div className="cell-subtitle">{customer.email}</div>}
+                {!customer.phone && !customer.email && '—'}
+              </td>
+              <td>{customer.address || '—'}</td>
+              <td>
+                {customer.isActive === false
+                  ? <span className="status-badge is-inactive">Inactivo</span>
+                  : <span>Disponible</span>}
               </td>
               <td>
                 <div className="row-actions">
-                  <button className="btn btn-ghost btn-small btn-icon" type="button"
+                  <button className="btn btn-ghost btn-small customer-history-action" type="button"
                     onClick={() => onHistory(customer)}
                     disabled={!resolveCustomerId(customer)}
                     title="Ver historial de reparaciones"
                     aria-label={`Ver historial de reparaciones de ${customer.name}`}>
                     <ActionIcon name="history" />
+                    Historial
                   </button>
                   <button
                     className="btn btn-ghost btn-small btn-icon"
