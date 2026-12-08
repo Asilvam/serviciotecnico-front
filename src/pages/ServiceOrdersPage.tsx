@@ -1,4 +1,4 @@
-import { paginateOrders } from '../utils/orderPagination.ts'
+import { paginate } from '../utils/pagination.ts'
 import { priorityLabels } from '../utils/orderPriorityLabels.ts'
 import { loadOrderResources } from '../api/orderResources.ts'
 import { startLoadingAlert } from '../ui/loadingAlert.ts'
@@ -627,7 +627,7 @@ export default function ServiceOrdersPage() {
     })
   }, [orders, query, statusFilter, customersById, resolveCustomerName, resolveTechnicianName])
 
-  const pagination = paginateOrders(filteredOrders, requestedPage)
+  const pagination = paginate(filteredOrders, requestedPage)
 
   const itemsTotal = useMemo(() => {
     return (formState.items ?? []).reduce((sum, item) => {

@@ -1,3 +1,4 @@
+import { paginate } from '../utils/pagination.ts'
 import { useState } from 'react'
 import type { Customer } from '../types/customers.ts'
 import CustomerHistory from './customers/CustomerHistory.tsx'
@@ -11,6 +12,7 @@ import { hasCapability } from '../auth/capabilities.ts'
 
 export default function CustomersPage() {
   const [historyCustomer, setHistoryCustomer] = useState<Customer | null>(null)
+  const [requestedPage, setRequestedPage] = useState(1)
   const role = getSession()?.role
   const canDeactivate = hasCapability(role, 'deactivate_customers')
   const {
@@ -35,6 +37,8 @@ export default function CustomersPage() {
     handlePermanentDelete,
   } = useCustomers(canDeactivate)
 
+  const pagination = paginate(filteredCustomers, requestedPage)
+
   return (
     <AdminLayout
       title="Clientes"
@@ -49,7 +53,10 @@ export default function CustomersPage() {
             type="search"
             placeholder="Nombre, RUT, email o telefono"
             value={query}
-            onChange={(event) => setQuery(event.target.value)}
+            onChange={(event) => {
+              setQuery(event.target.value)
+              setRequestedPage(1)
+            }}
           />
         </label>
         <button className="btn btn-ghost" type="button" onClick={loadCustomers}>
@@ -81,13 +88,30 @@ export default function CustomersPage() {
 
       {status === 'idle' && filteredCustomers.length > 0 && (
         <CustomerTable
-          customers={filteredCustomers}
+          customers={pagination.items}
           onHistory={setHistoryCustomer}
           onEdit={openEditPanel}
           onPermanentDelete={handlePermanentDelete}
           canDeletePermanently={canDeactivate}
           resolveCustomerId={resolveCustomerId}
         />
+      )}
+
+      {status === 'idle' && pagination.totalPages > 1 && (
+        <nav className="order-pagination" aria-label="Paginación de clientes">
+          <span aria-live="polite">
+            Mostrando {pagination.first}–{pagination.last} de {filteredCustomers.length} clientes
+          </span>
+          <div className="order-pagination-controls">
+            <button className="btn btn-ghost btn-small" type="button"
+              disabled={pagination.page === 1}
+              onClick={() => setRequestedPage(pagination.page - 1)}>Anterior</button>
+            <span>Página {pagination.page} de {pagination.totalPages}</span>
+            <button className="btn btn-ghost btn-small" type="button"
+              disabled={pagination.page === pagination.totalPages}
+              onClick={() => setRequestedPage(pagination.page + 1)}>Siguiente</button>
+          </div>
+        </nav>
       )}
 
       {historyCustomer && (
