@@ -1,3 +1,4 @@
+import { createOrReuseCustomer } from './customers/createOrReuseCustomer.ts'
 import { paginate } from '../utils/pagination.ts'
 import { priorityLabels } from '../utils/orderPriorityLabels.ts'
 import { loadOrderResources } from '../api/orderResources.ts'
@@ -11,7 +12,6 @@ import { useCallback, useEffect, useMemo, useRef, useState, type ComponentProps 
 import Swal from 'sweetalert2'
 import AdminLayout from '../components/AdminLayout.tsx'
 import ActionIcon from '../components/ActionIcon.tsx'
-import { customersApi } from '../api/customersApi.ts'
 import { serviceOrdersApi } from '../api/serviceOrdersApi.ts'
 import type {
   CreateServiceOrderPayload,
@@ -736,20 +736,21 @@ export default function ServiceOrdersPage() {
   }, [panelOpen, quickCustomerOpen, closePanel])
 
   const handleQuickCustomerCreate = async (payload: CustomerPayload) => {
-    const created = await customersApi.create(payload)
-    const customerId = resolveCustomerId(created)
+    const result = await createOrReuseCustomer(payload, true)
+    if (!result) return
+    const customerId = resolveCustomerId(result.customer)
     if (!customerId) {
       throw new Error('El cliente fue creado, pero la API no devolvió su identificador.')
     }
 
-    setCustomers((previous) => [created, ...previous])
+    setCustomers(previous => [result.customer, ...previous.filter(customer => resolveCustomerId(customer) !== customerId)])
     setFormState((previous) => ({ ...previous, customerId }))
     setQuickCustomerOpen(false)
     await Swal.fire({
       toast: true,
       position: 'top-end',
       icon: 'success',
-      title: 'Cliente creado y seleccionado.',
+      title: result.created ? 'Cliente creado y seleccionado.' : 'Cliente existente seleccionado.',
       showConfirmButton: false,
       timer: 2500,
     })

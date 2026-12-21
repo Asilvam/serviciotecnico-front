@@ -1,3 +1,4 @@
+import { createOrReuseCustomer } from './createOrReuseCustomer.ts'
 import { formatCustomerName } from '../../utils/customerName.ts'
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react'
 import Swal from 'sweetalert2'
@@ -205,8 +206,14 @@ export function useCustomers(canChangeStatus = false) {
           confirmButtonColor: '#2c5f7c',
         })
       } else {
-        const created = await customersApi.create(payload)
-        setCustomers((prev) => [created, ...prev])
+        const result = await createOrReuseCustomer(payload)
+        if (!result) return
+        setCustomers(prev => [result.customer, ...prev.filter(customer =>
+          resolveCustomerId(customer) !== resolveCustomerId(result.customer))])
+        if (!result.created) {
+          openEditPanel(result.customer)
+          return
+        }
         await Swal.fire({
           icon: 'success',
           title: 'Cliente creado',
