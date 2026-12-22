@@ -1,3 +1,4 @@
+import ServiceBusinessBrand from '../components/ServiceBusinessBrand.tsx'
 import { useEffect, useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import { trackingApi } from '../api/trackingApi.ts'
@@ -55,9 +56,7 @@ export default function TrackingPage() {
     <div className="app-shell">
       <header className="topbar">
         <div className="container topbar-inner">
-          <Link to="/" className="brand">
-            Servicio Tecnico
-          </Link>
+          <ServiceBusinessBrand />
         </div>
       </header>
 

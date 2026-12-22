@@ -1,3 +1,4 @@
+import ServiceBusinessBrand from './ServiceBusinessBrand.tsx'
 import type { ReactNode } from 'react'
 import { Link } from 'react-router-dom'
 import { getSession } from '../auth/session.ts'
@@ -9,6 +10,7 @@ type AdminLayoutProps = {
   subtitle: string
   actionLabel?: string
   onAction?: () => void
+  actionFooter?: ReactNode
   children: ReactNode
 }
 
@@ -17,18 +19,23 @@ export default function AdminLayout({
   subtitle,
   actionLabel,
   onAction,
+  actionFooter,
   children,
 }: AdminLayoutProps) {
   const session = getSession()
   const handleLogout = useLogout()
 
+  const action = actionLabel && onAction && (
+    <button className="btn btn-primary" type="button" onClick={onAction}>
+      {actionLabel}
+    </button>
+  )
+
   return (
     <div className="app-shell">
       <header className="topbar">
         <div className="container topbar-inner">
-          <Link to="/" className="brand">
-            Servicio Tecnico
-          </Link>
+          <ServiceBusinessBrand />
           <nav className="topbar-actions">
             <span className="session-email">{session?.email}</span>
             <Link to="/dashboard" className="btn btn-secondary">
@@ -48,11 +55,12 @@ export default function AdminLayout({
               <h1>{title}</h1>
               <p>{subtitle}</p>
             </div>
-            {actionLabel && onAction && (
-              <button className="btn btn-primary" type="button" onClick={onAction}>
-                {actionLabel}
-              </button>
-            )}
+            {actionFooter ? (
+              <div className="admin-header-actions">
+                {action}
+                {actionFooter}
+              </div>
+            ) : action}
           </div>
           {children}
         </section>

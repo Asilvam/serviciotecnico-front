@@ -1,3 +1,4 @@
+import PrinterStatusIndicator from '../components/PrinterStatusIndicator.tsx'
 import { createOrReuseCustomer } from './customers/createOrReuseCustomer.ts'
 import { paginate } from '../utils/pagination.ts'
 import { priorityLabels } from '../utils/orderPriorityLabels.ts'
@@ -70,13 +71,21 @@ async function selectPrintProfile(
   orderNumber?: string,
   orderCreated = false,
   customerName?: string,
+  onOpen?: () => void,
 ): Promise<PrinterProfile | undefined> {
   const result = await Swal.fire({
-    title: orderCreated ? 'Orden creada' : 'Imprimir orden',
-    text: [
-      orderNumber ? `N° de orden: ${orderNumber}` : 'Elige una opción',
-      customerName,
-    ].filter(Boolean).join('\n'),
+    html: `
+      <h2 id="print-dialog-title" class="print-dialog-title">${orderCreated ? 'Orden creada' : 'Imprimir orden'}</h2>
+      <div id="print-dialog-order" class="print-dialog-order">
+        <div>${orderNumber ? `N° de orden: <strong>${escapeHtml(orderNumber)}</strong>` : 'Elige una opción'}</div>
+        ${customerName ? `<div>${escapeHtml(customerName)}</div>` : ''}
+      </div>
+    `,
+    willOpen: (popup) => {
+      popup.setAttribute('aria-labelledby', 'print-dialog-title')
+      popup.setAttribute('aria-describedby', 'print-dialog-order')
+    },
+    didOpen: onOpen,
     customClass: {
       popup: 'print-options-popup',
       input: 'print-options-list',
@@ -250,6 +259,7 @@ export default function ServiceOrdersPage() {
   const [errorMessage, setErrorMessage] = useState('')
   const [query, setQuery] = useState('')
   const [requestedPage, setRequestedPage] = useState(1)
+  const [printerRefreshKey, setPrinterRefreshKey] = useState(0)
   const [statusFilter, setStatusFilter] = useState<ServiceOrderStatus | 'all'>('all')
   const [statusChangingId, setStatusChangingId] = useState<string | null>(null)
   const [panelOpen, setPanelOpen] = useState(false)
@@ -846,6 +856,7 @@ export default function ServiceOrdersPage() {
           created.order.orderNumber,
           true,
           resolveCustomerName(created.order.customerId, created.order.customerName),
+          refreshPrinterStatus,
         )
 
         if (printerProfile) {
@@ -869,11 +880,14 @@ export default function ServiceOrdersPage() {
     }
   }
 
+  const refreshPrinterStatus = () => setPrinterRefreshKey(key => key + 1)
+
   const handlePrint = async (order: ServiceOrder) => {
     const printerProfile = await selectPrintProfile(
       order.orderNumber,
       false,
       resolveCustomerName(order.customerId, order.customerName),
+      refreshPrinterStatus,
     )
     if (!printerProfile) {
       return
@@ -1049,6 +1063,7 @@ export default function ServiceOrdersPage() {
       }
       actionLabel={canCreate ? 'Nueva orden' : undefined}
       onAction={canCreate ? openCreatePanel : undefined}
+      actionFooter={<PrinterStatusIndicator refreshKey={printerRefreshKey} />}
     >
       <div className="admin-toolbar">
         <label className="search-field">

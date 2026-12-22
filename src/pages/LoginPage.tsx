@@ -1,3 +1,4 @@
+import ServiceBusinessBrand from '../components/ServiceBusinessBrand.tsx'
 import { useState, type ComponentProps } from 'react'
 import Swal from 'sweetalert2'
 import { Link, useNavigate } from 'react-router-dom'
@@ -86,9 +87,7 @@ export default function LoginPage() {
     <div className="app-shell">
       <header className="topbar">
         <div className="container topbar-inner">
-          <Link to="/" className="brand">
-            Servicio Tecnico
-          </Link>
+          <ServiceBusinessBrand />
           <nav className="topbar-actions">
             <Link to="/" className="btn btn-ghost">
               Home

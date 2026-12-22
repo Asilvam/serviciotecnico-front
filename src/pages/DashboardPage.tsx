@@ -1,3 +1,4 @@
+import ServiceBusinessBrand from '../components/ServiceBusinessBrand.tsx'
 import { Link } from 'react-router-dom'
 import { getSession } from '../auth/session.ts'
 import { useLogout } from '../auth/useLogout.ts'
@@ -13,9 +14,7 @@ export default function DashboardPage() {
     <div className="app-shell">
       <header className="topbar">
         <div className="container topbar-inner">
-          <Link to="/" className="brand">
-            Servicio Tecnico
-          </Link>
+          <ServiceBusinessBrand />
           <nav className="topbar-actions">
             <span className="session-email">{session?.email}</span>
             <button type="button" className="btn btn-ghost" onClick={handleLogout}>
@@ -59,6 +58,12 @@ export default function DashboardPage() {
               <h2>Ordenes de servicio</h2>
               <p>Seguimiento de estado, prioridad y atencion de cada solicitud.</p>
               <span className="card-cta">{role === 'technician' ? 'Ver mis ordenes' : 'Administrar ordenes'}</span>
+            </Link>}
+            {role === 'admin' && <Link to="/service-business" className="dashboard-card">
+              <span className="card-label">Administración</span>
+              <h2>Datos del servicio técnico</h2>
+              <p>Configura el nombre comercial y el teléfono de atención.</p>
+              <span className="card-cta">Editar datos</span>
             </Link>}
             {hasCapability(role, 'manage_users') && <Link to="/users" className="dashboard-card">
               <span className="card-label">Usuarios</span>

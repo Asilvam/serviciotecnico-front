@@ -1,3 +1,4 @@
+import ServiceBusinessBrand from './components/ServiceBusinessBrand.tsx'
 import { useEffect, useMemo, useState } from 'react'
 import Swal from 'sweetalert2'
 import { Link, useLocation, useNavigate } from 'react-router-dom'
@@ -58,9 +59,7 @@ function App() {
     <div className="app-shell">
       <header className="topbar">
         <div className="container topbar-inner">
-          <Link to="/" className="brand">
-            Servicio Tecnico
-          </Link>
+          <ServiceBusinessBrand />
           <nav className="topbar-actions" aria-label="Main navigation">
             {session ? (
               <>
