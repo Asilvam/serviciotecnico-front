@@ -36,6 +36,7 @@ export type ServiceOrder = {
   status?: ServiceOrderStatus
   priority?: ServiceOrderPriority
   laborCost?: number
+  finalServiceAmount?: number | null
   partsCost?: number
   totalCost?: number
   items?: ServiceOrderItem[]
@@ -76,6 +77,7 @@ export type UpdateServiceOrderPayload = {
   status?: ServiceOrderStatus
   priority?: ServiceOrderPriority
   laborCost?: number
+  finalServiceAmount?: number | null
   estimatedDelivery?: string | null
   items?: ServiceOrderItem[]
 }
@@ -132,4 +134,21 @@ export type PublicTrackingResult = {
   estimatedDelivery?: string
   updatedAt?: string
   trackingExpiresAt?: string
+}
+
+export type ServiceOrderListFilters = {
+  view: 'work' | 'history'
+  search?: string
+  status?: ServiceOrderStatus
+  month?: string
+}
+
+export type ServiceOrderListPage = {
+  items: ServiceOrder[]
+  page: number
+  pageSize: number
+  total: number
+  counts: Partial<Record<ServiceOrderStatus, number>>
+  all: number
+  months: string[]
 }

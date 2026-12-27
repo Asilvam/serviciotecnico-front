@@ -6,7 +6,7 @@ import { formatChileCalendarDate, formatChileDateTime, todayInChile } from './ch
 
 const CLP = '"$"#,##0;[Red]-"$"#,##0'
 export type ExportOrder = ServiceOrder & { customerName: string; technicianName: string }
-export type ExportFilters = { search: string; state: string }
+export type ExportFilters = { search: string; state: string; view?: string; month?: string }
 
 function sheet(workbook: ExcelJS.Workbook, name: string, headers: string[], widths: number[], context: string) {
   const ws = workbook.addWorksheet(name, { views: [{ state: 'frozen', ySplit: 4 }], pageSetup: { orientation: 'landscape', fitToPage: true, fitToWidth: 1, fitToHeight: 0 } })
@@ -43,14 +43,23 @@ function finish(ws: ExcelJS.Worksheet, moneyColumns: number[] = []) {
   }
   moneyColumns.forEach(column => { ws.getColumn(column).numFmt = CLP })
 }
+const amountKeys = ['laborCost', 'partsCost', 'totalCost', 'finalServiceAmount'] as const
+
+function amountSum(orders: ExportOrder[], key: typeof amountKeys[number]) {
+  if (key === 'finalServiceAmount' && !orders.some(order => order[key] != null)) return null
+  return orders.reduce((sum, order) => sum + (order[key] ?? 0), 0)
+}
+
 function subtotal(ws: ExcelJS.Worksheet, columns: number[], orders: ExportOrder[]) {
   const last = ws.rowCount
   const row = ws.addRow(['Total registrado (incluye canceladas)'])
   row.font = { bold: true }
   columns.forEach((column, i) => {
-    const key = (['laborCost', 'partsCost', 'totalCost'] as const)[i]
+    const key = amountKeys[i]
+    const result = amountSum(orders, key)
+    if (result == null) return
     const letter = ws.getColumn(column).letter
-    row.getCell(column).value = { formula: `SUBTOTAL(109,${letter}5:${letter}${last})`, result: orders.reduce((sum, order) => sum + (order[key] ?? 0), 0) }
+    row.getCell(column).value = { formula: `SUBTOTAL(109,${letter}5:${letter}${last})`, result }
   })
 }
 export function buildServiceOrdersWorkbook(orders: ExportOrder[], filters: ExportFilters, now = new Date()) {
@@ -59,24 +68,25 @@ export function buildServiceOrdersWorkbook(orders: ExportOrder[], filters: Expor
   wb.creator = 'Servicio Técnico'
   wb.created = now
   wb.calcProperties.fullCalcOnLoad = true
-  const context = `Generado: ${formatChileDateTime(now.toISOString())} · Estado: ${filters.state} · Búsqueda: ${filters.search || 'Sin filtro'} · ${orders.length} órdenes`
-  const main = sheet(wb, 'Órdenes', ['N.º OT', 'Creación (Chile)', 'Cliente', 'Categoría', 'Marca', 'Modelo', 'Serie / IMEI', 'Estado', 'Prioridad', 'Técnico', 'Fecha estimada', 'Entrega (Chile)', 'Mano de obra (CLP)', 'Repuestos (CLP)', 'Total (CLP)'], [28, 24, 32, 18, 20, 28, 26, 24, 16, 28, 22, 24, 22, 22, 22], context)
+  const scope = filters.view ? `Vista: ${filters.view}${filters.month ? ` · Mes: ${filters.month}` : ''} · ` : ''
+  const context = `${scope}Generado: ${formatChileDateTime(now.toISOString())} · Estado: ${filters.state} · Búsqueda: ${filters.search || 'Sin filtro'} · ${orders.length} órdenes`
+  const main = sheet(wb, 'Órdenes', ['N.º OT', 'Creación (Chile)', 'Cliente', 'Categoría', 'Marca', 'Modelo', 'Serie / IMEI', 'Estado', 'Prioridad', 'Técnico', 'Fecha estimada', 'Entrega (Chile)', 'Mano de obra (CLP)', 'Repuestos (CLP)', 'Subtotal calculado (CLP)', 'Valor final del servicio (CLP)'], [28, 24, 32, 18, 20, 28, 26, 24, 16, 28, 22, 24, 22, 30, 34], context)
   const detail = sheet(wb, 'Detalle', ['N.º OT', 'Producto / servicio', 'Cantidad', 'Precio unitario (CLP)', 'Subtotal (CLP)'], [28, 50, 14, 24, 24], context)
   for (const order of orders) {
     const number = order.orderNumber || 'Sin número'
-    main.addRow([number, formatChileDateTime(order.createdAt, ''), order.customerName, order.deviceType, order.deviceBrand, order.deviceModel ?? '', order.serialNumber ?? '', orderStatusLabels[order.status ?? 'pending'], priorityLabels[order.priority ?? 'medium'], order.technicianName, formatChileCalendarDate(order.estimatedDelivery, ''), formatChileDateTime(order.deliveredAt, ''), order.laborCost ?? 0, order.partsCost ?? 0, order.totalCost ?? 0])
+    main.addRow([number, formatChileDateTime(order.createdAt, ''), order.customerName, order.deviceType, order.deviceBrand, order.deviceModel ?? '', order.serialNumber ?? '', orderStatusLabels[order.status ?? 'pending'], priorityLabels[order.priority ?? 'medium'], order.technicianName, formatChileCalendarDate(order.estimatedDelivery, ''), formatChileDateTime(order.deliveredAt, ''), order.laborCost ?? 0, order.partsCost ?? 0, order.totalCost ?? 0, order.finalServiceAmount ?? null])
     for (const item of order.items ?? []) detail.addRow([number, item.productName, item.quantity ?? 1, item.unitPrice, item.unitPrice * (item.quantity ?? 1)])
   }
-  finish(main, [13, 14, 15]); subtotal(main, [13, 14, 15], orders)
+  finish(main, [13, 14, 15, 16]); subtotal(main, [13, 14, 15, 16], orders)
   finish(detail, [4, 5])
-  const summary = sheet(wb, 'Resumen', ['Estado', 'Órdenes', 'Mano de obra (CLP)', 'Repuestos (CLP)', 'Total registrado (CLP)'], [30, 14, 24, 24, 28], context)
+  const summary = sheet(wb, 'Resumen', ['Estado', 'Órdenes', 'Mano de obra (CLP)', 'Repuestos (CLP)', 'Subtotal calculado (CLP)', 'Valor final del servicio (CLP)'], [30, 14, 24, 24, 30, 34], context)
   for (const [status, label] of Object.entries(orderStatusLabels)) {
     const group = orders.filter(order => (order.status ?? 'pending') === status)
-    summary.addRow([label, group.length, ...(['laborCost', 'partsCost', 'totalCost'] as const).map(key => group.reduce((sum, order) => sum + (order[key] ?? 0), 0))])
+    summary.addRow([label, group.length, ...amountKeys.map(key => amountSum(group, key))])
   }
   const active = orders.filter(order => order.status !== 'cancelled')
-  summary.addRow(['Total sin canceladas', active.length, ...(['laborCost', 'partsCost', 'totalCost'] as const).map(key => active.reduce((sum, order) => sum + (order[key] ?? 0), 0))])
-  finish(summary, [3, 4, 5])
+  summary.addRow(['Total sin canceladas', active.length, ...amountKeys.map(key => amountSum(active, key))])
+  finish(summary, [3, 4, 5, 6])
   return wb
 }
 export async function createServiceOrdersExcel(orders: ExportOrder[], filters: ExportFilters, now = new Date()) {
