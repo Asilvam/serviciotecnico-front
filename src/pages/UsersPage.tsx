@@ -1,7 +1,9 @@
+import { useFormDialog } from '../ui/dialogFocus.ts'
+import AdminListToolbar from '../components/AdminListToolbar.tsx'
 import SearchSelect from '../components/SearchSelect.tsx'
 import ListLoadingState from '../components/ListLoadingState.tsx'
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react'
-import Swal from 'sweetalert2'
+import Swal from '../ui/alerts.ts'
 import AdminLayout from '../components/AdminLayout.tsx'
 import ActionIcon from '../components/ActionIcon.tsx'
 import { usersApi } from '../api/usersApi.ts'
@@ -88,23 +90,11 @@ export default function UsersPage() {
     })
   }, [users, query])
 
-  const loadUsers = useCallback(async () => {
+  const [attempt, setAttempt] = useState(0)
+  const loadUsers = useCallback(() => {
     setStatus('loading')
     setErrorMessage('')
-    try {
-      const data = await usersApi.list()
-      setUsers(data)
-      setStatus('idle')
-    } catch (error) {
-      const message = error instanceof Error ? error.message : 'No fue posible cargar los usuarios.'
-      if (message.toLowerCase().includes('solo admin')) {
-        setHasAdminAccess(false)
-        setErrorMessage('Tu cuenta no tiene permisos de administrador.')
-      } else {
-        setErrorMessage(message)
-      }
-      setStatus('error')
-    }
+    setAttempt(value => value + 1)
   }, [])
 
   const openCreatePanel = () => {
@@ -132,21 +122,11 @@ export default function UsersPage() {
     setFormState(emptyUser)
   }, [])
 
-  useEffect(() => {
-    if (!panelOpen) {
-      return
-    }
-    const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') {
-        closePanel()
-      }
-    }
-    window.addEventListener('keydown', handleKeyDown)
-    return () => window.removeEventListener('keydown', handleKeyDown)
-  }, [panelOpen, closePanel])
+  const dialog = useFormDialog(panelOpen, isSaving, closePanel)
 
   const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault()
+    if (isSaving) return
     setIsSaving(true)
     const payload: UserPayload = normalizePayload(formState)
 
@@ -167,7 +147,6 @@ export default function UsersPage() {
           icon: 'success',
           title: 'Usuario actualizado',
           text: 'Los datos fueron guardados correctamente.',
-          confirmButtonColor: '#2c5f7c',
         })
       } else {
         if (!payload.password) {
@@ -179,7 +158,6 @@ export default function UsersPage() {
           icon: 'success',
           title: 'Usuario creado',
           text: 'El nuevo usuario fue registrado.',
-          confirmButtonColor: '#2c5f7c',
         })
       }
       closePanel()
@@ -189,7 +167,6 @@ export default function UsersPage() {
         icon: 'error',
         title: 'Operacion fallida',
         text: message,
-        confirmButtonColor: '#2c5f7c',
       })
     } finally {
       setIsSaving(false)
@@ -202,10 +179,10 @@ export default function UsersPage() {
       title: 'Desactivar usuario',
       text: `Se desactivara a ${user.name}.`,
       showCancelButton: true,
+      focusCancel: true,
       confirmButtonText: 'Si, desactivar',
       cancelButtonText: 'Cancelar',
-      confirmButtonColor: '#e67e22',
-      cancelButtonColor: '#7f8c8d',
+      confirmButtonColor: 'var(--text-error)',
     })
 
     if (!result.isConfirmed) {
@@ -218,7 +195,6 @@ export default function UsersPage() {
         icon: 'error',
         title: 'Operacion fallida',
         text: 'No fue posible identificar el usuario.',
-        confirmButtonColor: '#2c5f7c',
       })
       return
     }
@@ -230,7 +206,6 @@ export default function UsersPage() {
         icon: 'success',
         title: 'Usuario desactivado',
         text: 'El usuario ya no aparece en la lista activa.',
-        confirmButtonColor: '#2c5f7c',
       })
     } catch (error) {
       const message = error instanceof Error ? error.message : 'No fue posible desactivar el usuario.'
@@ -238,12 +213,12 @@ export default function UsersPage() {
         icon: 'error',
         title: 'Operacion fallida',
         text: message,
-        confirmButtonColor: '#2c5f7c',
       })
     }
   }
 
   useEffect(() => {
+    const request = new AbortController()
     let cancelled = false
 
     const initializeUsers = async () => {
@@ -292,8 +267,8 @@ export default function UsersPage() {
 
       try {
         const [data, techniciansData] = await Promise.all([
-          usersApi.list(),
-          techniciansApi.list(),
+          usersApi.list({ loading: 'silent', bypassCache: true, signal: request.signal }),
+          techniciansApi.list({ loading: 'silent', bypassCache: true, signal: request.signal }),
         ])
         if (cancelled) {
           return
@@ -320,34 +295,28 @@ export default function UsersPage() {
 
     return () => {
       cancelled = true
+      request.abort()
     }
-  }, [])
+  }, [attempt])
 
 
   return (
     <AdminLayout
       title="Usuarios"
       subtitle="Gestiona accesos y roles del equipo administrativo."
-      actionLabel="Nuevo usuario"
+      actionLabel={hasAdminAccess && status === 'idle' ? 'Nuevo usuario' : undefined}
       onAction={openCreatePanel}
     >
-      <div className="admin-toolbar">
-        <label className="search-field">
-          <span>Buscar</span>
-          <input
-            type="search"
-            placeholder="Nombre, email o rol"
-            value={query}
-            onChange={(event) => setQuery(event.target.value)}
-          />
-        </label>
-        <button className="btn btn-ghost" type="button" onClick={loadUsers}>
-          Actualizar lista
-        </button>
-      </div>
+      <AdminListToolbar
+        placeholder="Buscar nombre, correo o rol…"
+        value={query}
+        onSearch={setQuery}
+        onRefresh={loadUsers}
+        disabled={status === 'loading' || hasAdminAccess !== true}
+      />
 
       {hasAdminAccess === false && (
-        <div className="state-card state-error">
+        <div className="state-card state-error" role="alert">
           <p>Tu cuenta no tiene permisos de administrador.</p>
         </div>
       )}
@@ -357,7 +326,7 @@ export default function UsersPage() {
       )}
 
       {hasAdminAccess !== false && status === 'error' && (
-        <div className="state-card state-error">
+        <div className="state-card state-error" role="alert">
           <p>{errorMessage}</p>
           <button className="btn btn-secondary" type="button" onClick={loadUsers}>
             Reintentar
@@ -426,20 +395,19 @@ export default function UsersPage() {
               ))}
             </tbody>
           </table>
+          <div className="admin-list-count" role="status">{filteredUsers.length} {filteredUsers.length === 1 ? 'usuario' : 'usuarios'}</div>
         </div>
       )}
 
-      {panelOpen && (
-        <div className="modal-overlay" role="dialog" aria-modal="true" onClick={closePanel}>
+      {hasAdminAccess && panelOpen && (
+        <div className="modal-overlay" role="dialog" aria-modal="true" aria-labelledby="admin-form-title" {...dialog}>
           <div className="modal" onClick={(event) => event.stopPropagation()}>
             <div className="modal-header">
               <div>
-                <h2>{selectedUser ? 'Editar usuario' : 'Nuevo usuario'}</h2>
-                <p>Completa la informacion requerida para guardar.</p>
+                <h2 id="admin-form-title">{selectedUser ? 'Editar usuario' : 'Nuevo usuario'}</h2>
+                <p>Configura el acceso y el rol del usuario.</p>
               </div>
-              <button className="btn btn-ghost" type="button" onClick={closePanel}>
-                Cerrar
-              </button>
+              <button className="btn btn-ghost" type="button" onClick={closePanel} aria-label="Cerrar" disabled={isSaving}>×</button>
             </div>
             <form className="form-grid" onSubmit={handleSubmit}>
               <label className="field">
@@ -484,20 +452,23 @@ export default function UsersPage() {
                 </label>
               )}
               <label className="field">
-                <span>{selectedUser ? 'Nueva contrasena' : 'Contrasena'}</span>
+                <span>{selectedUser ? 'Nueva contraseña' : 'Contraseña'}</span>
                 <input
                   type="password"
+                  autoComplete="new-password"
+                  aria-required={!selectedUser}
                   value={formState.password ?? ''}
                   onChange={(event) => setFormState((prev) => ({ ...prev, password: event.target.value }))}
                   placeholder={selectedUser ? 'Opcional' : 'Minimo 6 caracteres'}
                 />
               </label>
-              <label className="field">
+              <div className="field">
                 <span>Estado</span>
-                <div className="toggle-group">
+                <div className="toggle-group" role="group" aria-label="Estado">
                   <button
                     className={`toggle-option ${formState.isActive ? 'is-active' : ''}`}
                     type="button"
+                    aria-pressed={formState.isActive === true}
                     onClick={() => setFormState((prev) => ({ ...prev, isActive: true }))}
                   >
                     Activo
@@ -505,13 +476,18 @@ export default function UsersPage() {
                   <button
                     className={`toggle-option ${!formState.isActive ? 'is-active' : ''}`}
                     type="button"
+                    aria-pressed={formState.isActive === false}
                     onClick={() => setFormState((prev) => ({ ...prev, isActive: false }))}
                   >
                     Inactivo
                   </button>
                 </div>
-              </label>
+              </div>
               <div className="form-actions field-full">
+                <small>* Campo obligatorio</small>
+                <button className="btn btn-ghost" type="button" onClick={closePanel} disabled={isSaving}>
+                  Cancelar
+                </button>
                 <button
                   className="btn btn-primary"
                   type="submit"
@@ -538,9 +514,6 @@ export default function UsersPage() {
                     : selectedUser
                       ? 'Guardar cambios'
                       : 'Crear usuario'}
-                </button>
-                <button className="btn btn-ghost" type="button" onClick={closePanel}>
-                  Cancelar
                 </button>
               </div>
             </form>

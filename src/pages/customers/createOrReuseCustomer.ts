@@ -1,4 +1,4 @@
-import Swal from 'sweetalert2'
+import Swal from '../../ui/alerts.ts'
 import { customersApi } from '../../api/customersApi.ts'
 import { ApiError } from '../../api/apiClient.ts'
 import type { CustomerPayload } from '../../types/customers.ts'
@@ -13,7 +13,7 @@ function normalizePhone(value = '') {
 }
 
 async function reviewMatches(payload: CustomerPayload, forOrder: boolean, rutOnly = false) {
-  const customers = await customersApi.list({ bypassCache: true })
+  const customers = await customersApi.list({ bypassCache: true, loading: 'silent' })
   const rut = normalizeChileanRut(payload.rut ?? '')
   const phone = normalizePhone(payload.phone)
   const name = normalizeName(payload.name)
@@ -31,15 +31,15 @@ async function reviewMatches(payload: CustomerPayload, forOrder: boolean, rutOnl
   const selectable = candidates.filter(({ customer }) =>
     Boolean(customer.id ?? customer._id) && (!forOrder || customer.isActive !== false))
   const options = Object.fromEntries(selectable.map(({ customer, rut, name, phone }, index) => {
-    const reasons = [rut && 'RUT', name && 'nombre', phone && 'teléfono'].filter(Boolean)
+    const reasons = [rut && 'RUT', name && 'nombre', phone && 'telefono'].filter(Boolean)
     return [String(index), [customer.name, customer.rut && formatChileanRut(customer.rut),
       customer.phone, customer.isActive === false && 'Inactivo', `Coincide: ${reasons.join(', ')}`].filter(Boolean).join(' · ')]
   }))
   const result = await Swal.fire({
     icon: 'warning',
-    title: blocking ? 'El RUT ya está registrado' : 'Posible cliente repetido',
+    title: blocking ? 'El RUT ya esta registrado' : 'Posible cliente repetido',
     text: selectable.length ? 'Selecciona una ficha existente o vuelve al formulario.'
-      : 'La ficha coincidente no está disponible para seleccionar en la orden.',
+      : 'La ficha coincidente no esta disponible para seleccionar en la orden.',
     ...(selectable.length ? {
       input: 'select' as const,
       inputOptions: options,

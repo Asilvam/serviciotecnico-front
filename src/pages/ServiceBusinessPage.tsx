@@ -1,5 +1,5 @@
 import { useContext, useEffect, useState, type FormEvent } from 'react'
-import Swal from 'sweetalert2'
+import Swal from '../ui/alerts.ts'
 import { serviceBusinessApi, type ServiceBusinessDetails } from '../api/serviceBusinessApi.ts'
 import AdminLayout from '../components/AdminLayout.tsx'
 import ListLoadingState from '../components/ListLoadingState.tsx'
@@ -21,7 +21,7 @@ export default function ServiceBusinessPage() {
         setSavedDetails(data)
       }
     }).catch(() => {
-      if (!request.signal.aborted) setError('No se pudieron cargar los datos del servicio técnico.')
+      if (!request.signal.aborted) setError('No se pudieron cargar los datos del servicio tecnico.')
     })
     return () => request.abort()
   }, [attempt])
@@ -56,8 +56,8 @@ export default function ServiceBusinessPage() {
   }
 
   return (
-    <AdminLayout title="Datos del servicio técnico"
-      subtitle="Configura el nombre de la aplicación y los datos de contacto que aparecen en las órdenes impresas.">
+    <AdminLayout title="Datos del servicio tecnico"
+      subtitle="Configura la identidad comercial y los datos de contacto de las ordenes impresas.">
       {error ? (
         <div className="state-card" role="alert">
           <p>{error}</p>
@@ -67,28 +67,42 @@ export default function ServiceBusinessPage() {
           }}>Reintentar</button>
         </div>
       ) : details ? (
-        <form className="form-grid" onSubmit={save}>
-          <label className="field">
-            Nombre comercial
-            <textarea required rows={3} maxLength={100} value={details.name}
-              placeholder={'Space X\nServicio tecnico celulares\nQuintero'}
-              disabled={saving} onChange={event => setDetails({ ...details, name: event.target.value })} />
-            <small className={name && !validName ? 'field-error' : undefined}>
-              Usa Enter para separar hasta tres líneas, sin dejar líneas vacías.
-            </small>
-          </label>
-          <label className="field">
-            Teléfono de atención (opcional)
-            <input type="tel" maxLength={32} placeholder="+56 9 1234 5678" value={details.phone}
-              disabled={saving} onChange={event => setDetails({ ...details, phone: event.target.value })} />
-          </label>
-          <div className="field-full">
-            <button className="btn btn-primary" type="submit" disabled={!canSave}>
-              {saving ? 'Guardando…' : 'Guardar datos'}
-            </button>
-          </div>
-        </form>
-      ) : <ListLoadingState label="Cargando datos del servicio técnico…" />}
+        <div className="settings-layout">
+          <form className="panel settings-card" onSubmit={save}>
+            <h2>Informacion comercial</h2>
+            <label className="field">
+              <span>Nombre comercial</span>
+              <textarea aria-invalid={!validName} aria-describedby="business-name-help" required rows={3} maxLength={100} value={details.name}
+                placeholder={'Space X\nServicio tecnico celulares\nQuintero'}
+                disabled={saving} onChange={event => setDetails({ ...details, name: event.target.value })} />
+              <small id="business-name-help" className={!validName ? 'field-error' : undefined}>
+                Usa Enter para separar hasta tres lineas, sin dejar lineas vacias.
+              </small>
+            </label>
+            <label className="field">
+              <span>Telefono de atencion (opcional)</span>
+              <input type="tel" maxLength={32} placeholder="+56 9 1234 5678" value={details.phone}
+                disabled={saving} onChange={event => setDetails({ ...details, phone: event.target.value })} />
+            </label>
+            <div className="settings-actions">
+              <button className="btn btn-primary" type="submit" disabled={!canSave}>
+                {saving ? 'Guardando…' : 'Guardar datos'}
+              </button>
+            </div>
+          </form>
+          <section className="panel settings-card">
+            <h2>Vista previa</h2>
+            <div className="settings-receipt">
+              <small>Encabezado de orden impresa</small>
+              <strong>{name || 'Nombre comercial'}</strong>
+              {phone && <div>{phone}</div>}
+              <hr />
+              <b>ORDEN DE SERVICIO</b>
+            </div>
+            <p>Referencia visual. No guarda datos ni envia una impresion.</p>
+          </section>
+        </div>
+      ) : <ListLoadingState label="Cargando datos del servicio tecnico…" />}
     </AdminLayout>
   )
 }

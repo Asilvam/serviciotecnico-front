@@ -44,7 +44,7 @@ export default function CustomerHistory({ customer, customerId, onClose }: {
           <h2 id={title}>Historial de reparaciones</h2>
           <p>{customer.name}</p>
         </div>
-        <button className="btn btn-ghost" type="button" onClick={onClose}>Cerrar</button>
+        <button className="btn btn-ghost" type="button" aria-label="Cerrar" onClick={onClose}>×</button>
       </div>
       <div className="modal-scroll-area">
         {history === null ? <ListLoadingState label="Cargando historial…" /> : 'error' in history ? (
@@ -55,7 +55,7 @@ export default function CustomerHistory({ customer, customerId, onClose }: {
               setAttempt(value => value + 1)
             }}>Reintentar</button>
           </div>
-        ) : history.orders.length === 0 ? <p>Este cliente aún no tiene órdenes de servicio.</p> : (
+        ) : history.orders.length === 0 ? <p>Este cliente aun no tiene ordenes de servicio.</p> : (
           <div className="customer-history-list">
             {history.orders.map(order => (
               <details key={order.id ?? order._id ?? order.orderNumber}>
@@ -72,8 +72,10 @@ export default function CustomerHistory({ customer, customerId, onClose }: {
                   </div>
                 </summary>
                 <dl>
+                  <dt>Valor final del servicio</dt>
+                  <dd><strong>{order.finalServiceAmount == null ? 'Sin definir' : `$${order.finalServiceAmount.toLocaleString('es-CL')}`}</strong></dd>
                   <dt>Falla informada</dt><dd>{order.problemDescription || 'Sin registro'}</dd>
-                  <dt>Diagnóstico</dt><dd>{order.diagnosis || 'Sin registro'}</dd>
+                  <dt>Diagnostico</dt><dd>{order.diagnosis || 'Sin registro'}</dd>
                   <dt>Trabajo realizado</dt><dd>{order.workDone || 'Sin registro'}</dd>
                 </dl>
               </details>

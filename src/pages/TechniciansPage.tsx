@@ -1,7 +1,9 @@
+import { useFormDialog } from '../ui/dialogFocus.ts'
+import AdminListToolbar from '../components/AdminListToolbar.tsx'
 import SearchSelect from '../components/SearchSelect.tsx'
 import ListLoadingState from '../components/ListLoadingState.tsx'
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react'
-import Swal from 'sweetalert2'
+import Swal from '../ui/alerts.ts'
 import AdminLayout from '../components/AdminLayout.tsx'
 import ActionIcon from '../components/ActionIcon.tsx'
 import { techniciansApi } from '../api/techniciansApi.ts'
@@ -87,7 +89,7 @@ export default function TechniciansPage() {
     setStatus('loading')
     setErrorMessage('')
     try {
-      const data = await techniciansApi.list()
+      const data = await techniciansApi.list({ loading: 'silent', bypassCache: true })
       setTechnicians(data)
       setStatus('idle')
     } catch (error) {
@@ -121,21 +123,11 @@ export default function TechniciansPage() {
     setFormState(emptyTechnician)
   }, [])
 
-  useEffect(() => {
-    if (!panelOpen) {
-      return
-    }
-    const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') {
-        closePanel()
-      }
-    }
-    window.addEventListener('keydown', handleKeyDown)
-    return () => window.removeEventListener('keydown', handleKeyDown)
-  }, [panelOpen, closePanel])
+  const dialog = useFormDialog(panelOpen, isSaving, closePanel)
 
   const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault()
+    if (isSaving) return
     setIsSaving(true)
     const payload: TechnicianPayload = normalizePayload(formState)
 
@@ -155,7 +147,6 @@ export default function TechniciansPage() {
           icon: 'success',
           title: 'Tecnico actualizado',
           text: 'Los datos fueron guardados correctamente.',
-          confirmButtonColor: '#2c5f7c',
         })
       } else {
         const created = await techniciansApi.create(payload)
@@ -164,7 +155,6 @@ export default function TechniciansPage() {
           icon: 'success',
           title: 'Tecnico creado',
           text: 'El nuevo tecnico fue registrado.',
-          confirmButtonColor: '#2c5f7c',
         })
       }
       closePanel()
@@ -174,7 +164,6 @@ export default function TechniciansPage() {
         icon: 'error',
         title: 'Operacion fallida',
         text: message,
-        confirmButtonColor: '#2c5f7c',
       })
     } finally {
       setIsSaving(false)
@@ -187,10 +176,10 @@ export default function TechniciansPage() {
       title: 'Eliminar tecnico definitivamente',
       text: `Se eliminara a ${technician.name}. Solo sera posible si no tiene ordenes asociadas.`,
       showCancelButton: true,
+      focusCancel: true,
       confirmButtonText: 'Si, eliminar',
       cancelButtonText: 'Cancelar',
-      confirmButtonColor: '#c0392b',
-      cancelButtonColor: '#7f8c8d',
+      confirmButtonColor: 'var(--text-error)',
     })
 
     if (!result.isConfirmed) {
@@ -203,7 +192,6 @@ export default function TechniciansPage() {
         icon: 'error',
         title: 'Operacion fallida',
         text: 'No fue posible identificar al tecnico.',
-        confirmButtonColor: '#2c5f7c',
       })
       return
     }
@@ -215,7 +203,6 @@ export default function TechniciansPage() {
         icon: 'success',
         title: 'Tecnico eliminado',
         text: 'El tecnico fue eliminado definitivamente.',
-        confirmButtonColor: '#2c5f7c',
       })
     } catch (error) {
       const message = error instanceof Error ? error.message : 'No fue posible eliminar el tecnico.'
@@ -223,7 +210,6 @@ export default function TechniciansPage() {
         icon: 'error',
         title: 'Operacion fallida',
         text: message,
-        confirmButtonColor: '#2c5f7c',
       })
     }
   }
@@ -233,7 +219,7 @@ export default function TechniciansPage() {
 
     const loadInitialTechnicians = async () => {
       try {
-        const data = await techniciansApi.list()
+        const data = await techniciansApi.list({ loading: 'silent', bypassCache: true })
         if (cancelled) {
           return
         }
@@ -259,31 +245,24 @@ export default function TechniciansPage() {
   return (
     <AdminLayout
       title="Tecnicos"
-      subtitle={canManage ? 'Administra el equipo tecnico, su disponibilidad y especialidades.' : 'Consulta el equipo tecnico disponible y sus especialidades.'}
+      subtitle={canManage ? 'Gestiona tu equipo tecnico y sus especialidades.' : 'Consulta el equipo tecnico disponible y sus especialidades.'}
       actionLabel={canManage ? 'Nuevo tecnico' : undefined}
       onAction={canManage ? openCreatePanel : undefined}
     >
-      <div className="admin-toolbar">
-        <label className="search-field">
-          <span>Buscar</span>
-          <input
-            type="search"
-            placeholder="Nombre, email o telefono"
-            value={query}
-            onChange={(event) => setQuery(event.target.value)}
-          />
-        </label>
-        <button className="btn btn-ghost" type="button" onClick={loadTechnicians}>
-          Actualizar lista
-        </button>
-      </div>
+      <AdminListToolbar
+        placeholder="Buscar nombre, correo o telefono…"
+        value={query}
+        onSearch={setQuery}
+        onRefresh={loadTechnicians}
+        disabled={status === 'loading'}
+      />
 
       {status === 'loading' && (
-        <ListLoadingState label="Cargando técnicos..." />
+        <ListLoadingState label="Cargando tecnicos..." />
       )}
 
       {status === 'error' && (
-        <div className="state-card state-error">
+        <div className="state-card state-error" role="alert">
           <p>{errorMessage}</p>
           <button className="btn btn-secondary" type="button" onClick={loadTechnicians}>
             Reintentar
@@ -316,10 +295,17 @@ export default function TechniciansPage() {
               {filteredTechnicians.map((technician) => (
                 <tr key={resolveTechnicianId(technician) || technician.email}>
                   <td>
-                    <div className="cell-title">{technician.name}</div>
-                    <span className="cell-subtitle">{technician.email}</span>
+                    <div className="technician-name">
+                      <span className="tech-avatar" aria-hidden="true">
+                        {technician.name.trim().split(/\s+/).slice(0, 2).map(part => part[0]).join('').toUpperCase()}
+                      </span>
+                      <span className="cell-title">{technician.name}</span>
+                    </div>
                   </td>
-                  <td>{technician.phone || 'Sin telefono'}</td>
+                  <td>
+                    {technician.phone || '—'}
+                    <div className="cell-subtitle">{technician.email}</div>
+                  </td>
                   <td>
                     <span className="badge">{specialtyLabels[technician.specialty ?? 'general']}</span>
                   </td>
@@ -354,20 +340,19 @@ export default function TechniciansPage() {
               ))}
             </tbody>
           </table>
+          <div className="admin-list-count" role="status">{filteredTechnicians.length} {filteredTechnicians.length === 1 ? 'tecnico' : 'tecnicos'}</div>
         </div>
       )}
 
       {canManage && panelOpen && (
-        <div className="modal-overlay" role="dialog" aria-modal="true" onClick={closePanel}>
+        <div className="modal-overlay" role="dialog" aria-modal="true" aria-labelledby="admin-form-title" {...dialog}>
           <div className="modal" onClick={(event) => event.stopPropagation()}>
             <div className="modal-header">
               <div>
-                <h2>{selectedTechnician ? 'Editar tecnico' : 'Nuevo tecnico'}</h2>
-                <p>Completa la informacion requerida para guardar.</p>
+                <h2 id="admin-form-title">{selectedTechnician ? 'Editar tecnico' : 'Nuevo tecnico'}</h2>
+                <p>Registra los datos del equipo tecnico.</p>
               </div>
-              <button className="btn btn-ghost" type="button" onClick={closePanel}>
-                Cerrar
-              </button>
+              <button className="btn btn-ghost" type="button" onClick={closePanel} aria-label="Cerrar" disabled={isSaving}>×</button>
             </div>
             <form className="form-grid" onSubmit={handleSubmit}>
               <label className="field">
@@ -415,6 +400,10 @@ export default function TechniciansPage() {
                 </label>
               )}
               <div className="form-actions field-full">
+                <small>* Campo obligatorio</small>
+                <button className="btn btn-ghost" type="button" onClick={closePanel} disabled={isSaving}>
+                  Cancelar
+                </button>
                 <button
                   className="btn btn-primary"
                   type="submit"
@@ -441,9 +430,6 @@ export default function TechniciansPage() {
                     : selectedTechnician
                       ? 'Guardar cambios'
                       : 'Crear tecnico'}
-                </button>
-                <button className="btn btn-ghost" type="button" onClick={closePanel}>
-                  Cancelar
                 </button>
               </div>
             </form>

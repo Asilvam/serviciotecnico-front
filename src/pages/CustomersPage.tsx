@@ -1,3 +1,4 @@
+import AdminListToolbar from '../components/AdminListToolbar.tsx'
 import { paginate } from '../utils/pagination.ts'
 import { useState } from 'react'
 import type { Customer } from '../types/customers.ts'
@@ -17,7 +18,6 @@ export default function CustomersPage() {
   const canDeactivate = hasCapability(role, 'deactivate_customers')
   const {
     status,
-    errorMessage,
     query,
     setQuery,
     panelOpen,
@@ -29,7 +29,8 @@ export default function CustomersPage() {
     isDirty,
     filteredCustomers,
     resolveCustomerId,
-    loadCustomers,
+    refreshCustomers,
+    customerCount,
     openCreatePanel,
     openEditPanel,
     closePanel,
@@ -42,36 +43,26 @@ export default function CustomersPage() {
   return (
     <AdminLayout
       title="Clientes"
-      subtitle="Registra y mantiene actualizada la informacion de tus clientes."
+      subtitle="Gestiona los contactos y el historial de reparaciones."
       actionLabel="Nuevo cliente"
       onAction={openCreatePanel}
     >
-      <div className="admin-toolbar">
-        <label className="search-field">
-          <span>Buscar</span>
-          <input
-            type="search"
-            placeholder="Nombre, RUT, email o telefono"
-            value={query}
-            onChange={(event) => {
-              setQuery(event.target.value)
-              setRequestedPage(1)
-            }}
-          />
-        </label>
-        <button className="btn btn-ghost" type="button" onClick={loadCustomers}>
-          Actualizar lista
-        </button>
-      </div>
+      <AdminListToolbar
+        placeholder="Buscar nombre, RUT, correo o telefono…"
+        value={query}
+        onSearch={value => { setQuery(value); setRequestedPage(1) }}
+        onRefresh={refreshCustomers}
+        disabled={status === 'loading'}
+      />
 
       {status === 'loading' && (
-        <ListLoadingState label="Cargando clientes..." />
+        <ListLoadingState label="Cargando clientes…" />
       )}
 
       {status === 'error' && (
         <div className="state-card state-error">
-          <p>{errorMessage}</p>
-          <button className="btn btn-secondary" type="button" onClick={loadCustomers}>
+          <p role="alert">No se pudo cargar la lista de clientes.</p>
+          <button className="btn btn-secondary" type="button" onClick={refreshCustomers}>
             Reintentar
           </button>
         </div>
@@ -79,10 +70,18 @@ export default function CustomersPage() {
 
       {status === 'idle' && filteredCustomers.length === 0 && (
         <div className="state-card">
-          <p>No hay clientes registrados.</p>
-          <button className="btn btn-secondary" type="button" onClick={openCreatePanel}>
-            Crear primer cliente
-          </button>
+          <p role="status">
+            {customerCount ? 'No hay clientes que coincidan con la busqueda.' : 'Todavia no hay clientes registrados.'}
+          </p>
+          {customerCount ? (
+            <button className="btn btn-ghost" type="button" onClick={() => { setQuery(''); setRequestedPage(1) }}>
+              Limpiar busqueda
+            </button>
+          ) : (
+            <button className="btn btn-secondary" type="button" onClick={openCreatePanel}>
+              Crear primer cliente
+            </button>
+          )}
         </div>
       )}
 
@@ -97,8 +96,8 @@ export default function CustomersPage() {
         />
       )}
 
-      {status === 'idle' && pagination.totalPages > 1 && (
-        <nav className="order-pagination" aria-label="Paginación de clientes">
+      {status === 'idle' && filteredCustomers.length > 0 && (
+        <nav className="order-pagination" aria-label="Paginacion de clientes">
           <span aria-live="polite">
             Mostrando {pagination.first}–{pagination.last} de {filteredCustomers.length} clientes
           </span>
@@ -106,7 +105,7 @@ export default function CustomersPage() {
             <button className="btn btn-ghost btn-small" type="button"
               disabled={pagination.page === 1}
               onClick={() => setRequestedPage(pagination.page - 1)}>Anterior</button>
-            <span>Página {pagination.page} de {pagination.totalPages}</span>
+            <span>Pagina {pagination.page} de {pagination.totalPages}</span>
             <button className="btn btn-ghost btn-small" type="button"
               disabled={pagination.page === pagination.totalPages}
               onClick={() => setRequestedPage(pagination.page + 1)}>Siguiente</button>

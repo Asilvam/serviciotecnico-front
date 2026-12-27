@@ -1,7 +1,7 @@
 import { createOrReuseCustomer } from './createOrReuseCustomer.ts'
 import { formatCustomerName } from '../../utils/customerName.ts'
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react'
-import Swal from 'sweetalert2'
+import Swal from '../../ui/alerts.ts'
 import { customersApi } from '../../api/customersApi.ts'
 import type { Customer, CustomerPayload } from '../../types/customers.ts'
 import { normalizeChileanRut } from '../../utils/chileanRut.ts'
@@ -34,8 +34,7 @@ export function useCustomers(canChangeStatus = false) {
   const [customers, setCustomers] = useState<Customer[]>([])
   /** Estado actual de la carga de datos (`idle`, `loading`, `error`). */
   const [status, setStatus] = useState<'idle' | 'loading' | 'error'>('loading')
-  /** Mensaje de error a desplegar en la interfaz en caso de fallas de red. */
-  const [errorMessage, setErrorMessage] = useState('')
+  const [reloadAttempt, setReloadAttempt] = useState(0)
   /** Cadena de búsqueda ingresada por el usuario. */
   const [query, setQuery] = useState('')
   /** Controla la visibilidad del modal de creación/edición. */
@@ -125,22 +124,10 @@ export function useCustomers(canChangeStatus = false) {
     })
   }, [customers, query])
 
-  /**
-   * Realiza la llamada asíncrona a la API para cargar o refrescar el listado de clientes.
-   */
-  const loadCustomers = useCallback(async () => {
+  const refreshCustomers = () => {
     setStatus('loading')
-    setErrorMessage('')
-    try {
-      const data = await customersApi.list()
-      setCustomers(data)
-      setStatus('idle')
-    } catch (error) {
-      const message = error instanceof Error ? error.message : 'No fue posible cargar los clientes.'
-      setErrorMessage(message)
-      setStatus('error')
-    }
-  }, [])
+    setReloadAttempt(attempt => attempt + 1)
+  }
 
   /**
    * Abre el modal overlay inicializado en modo de Creación de nuevo cliente.
@@ -186,6 +173,7 @@ export function useCustomers(canChangeStatus = false) {
    */
   const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault()
+    if (isSaving) return
     setIsSaving(true)
     const payload: CustomerPayload = normalizePayload(formState)
 
@@ -203,7 +191,6 @@ export function useCustomers(canChangeStatus = false) {
           icon: 'success',
           title: 'Cliente actualizado',
           text: 'Los datos fueron guardados correctamente.',
-          confirmButtonColor: '#2c5f7c',
         })
       } else {
         const result = await createOrReuseCustomer(payload)
@@ -218,7 +205,6 @@ export function useCustomers(canChangeStatus = false) {
           icon: 'success',
           title: 'Cliente creado',
           text: 'El nuevo cliente fue registrado.',
-          confirmButtonColor: '#2c5f7c',
         })
       }
       closePanel()
@@ -228,7 +214,6 @@ export function useCustomers(canChangeStatus = false) {
         icon: 'error',
         title: 'Operacion fallida',
         text: message,
-        confirmButtonColor: '#2c5f7c',
       })
     } finally {
       setIsSaving(false)
@@ -242,7 +227,6 @@ export function useCustomers(canChangeStatus = false) {
         icon: 'error',
         title: 'Operacion fallida',
         text: 'No fue posible identificar al cliente.',
-        confirmButtonColor: '#2c5f7c',
       })
       return
     }
@@ -254,8 +238,7 @@ export function useCustomers(canChangeStatus = false) {
       showCancelButton: true,
       confirmButtonText: 'Si, eliminar definitivamente',
       cancelButtonText: 'Conservar cliente',
-      confirmButtonColor: '#e74c3c',
-      cancelButtonColor: '#7f8c8d',
+      confirmButtonColor: 'var(--text-error)',
       focusCancel: true,
     })
 
@@ -272,7 +255,6 @@ export function useCustomers(canChangeStatus = false) {
         icon: 'success',
         title: 'Cliente eliminado',
         text: 'El cliente fue eliminado definitivamente y la accion quedo registrada.',
-        confirmButtonColor: '#2c5f7c',
       })
     } catch (error) {
       const message = error instanceof Error ? error.message : 'No fue posible eliminar al cliente.'
@@ -280,44 +262,28 @@ export function useCustomers(canChangeStatus = false) {
         icon: 'error',
         title: 'Operacion fallida',
         text: message,
-        confirmButtonColor: '#2c5f7c',
       })
     }
   }
 
-  // Carga inicial automatizada de clientes al montar el hook
   useEffect(() => {
-    let cancelled = false
-
-    const loadInitialCustomers = async () => {
-      try {
-        const data = await customersApi.list()
-        if (cancelled) {
-          return
-        }
-        setCustomers(data)
-        setStatus('idle')
-      } catch (error) {
-        if (cancelled) {
-          return
-        }
-        const message =
-          error instanceof Error ? error.message : 'No fue posible cargar los clientes.'
-        setErrorMessage(message)
-        setStatus('error')
-      }
-    }
-
-    void loadInitialCustomers()
-
-    return () => {
-      cancelled = true
-    }
-  }, [])
+    const request = new AbortController()
+    void customersApi.list({
+      signal: request.signal,
+      bypassCache: reloadAttempt > 0,
+      loading: 'silent',
+    }).then(data => {
+      if (request.signal.aborted) return
+      setCustomers(data)
+      setStatus('idle')
+    }).catch(() => {
+      if (!request.signal.aborted) setStatus('error')
+    })
+    return () => request.abort()
+  }, [reloadAttempt])
 
   return {
     status,
-    errorMessage,
     query,
     setQuery,
     panelOpen,
@@ -329,7 +295,8 @@ export function useCustomers(canChangeStatus = false) {
     isDirty,
     filteredCustomers,
     resolveCustomerId,
-    loadCustomers,
+    refreshCustomers,
+    customerCount: customers.length,
     openCreatePanel,
     openEditPanel,
     closePanel,

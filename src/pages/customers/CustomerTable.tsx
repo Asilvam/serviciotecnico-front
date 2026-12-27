@@ -84,7 +84,7 @@ export default function CustomerTable({
               <td>
                 {customer.isActive === false
                   ? <span className="status-badge is-inactive">Inactivo</span>
-                  : <span>Disponible</span>}
+                  : <span className="status-badge is-active">Disponible</span>}
               </td>
               <td>
                 <div className="row-actions">

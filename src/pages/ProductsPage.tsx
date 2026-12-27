@@ -1,6 +1,8 @@
+import { useFormDialog } from '../ui/dialogFocus.ts'
+import AdminListToolbar from '../components/AdminListToolbar.tsx'
 import ListLoadingState from '../components/ListLoadingState.tsx'
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react'
-import Swal from 'sweetalert2'
+import Swal from '../ui/alerts.ts'
 import AdminLayout from '../components/AdminLayout.tsx'
 import ActionIcon from '../components/ActionIcon.tsx'
 import { productsApi } from '../api/productsApi.ts'
@@ -89,7 +91,7 @@ export default function ProductsPage() {
     setStatus('loading')
     setErrorMessage('')
     try {
-      const data = await productsApi.list()
+      const data = await productsApi.list({ loading: 'silent', bypassCache: true })
       setProducts(data)
       setStatus('idle')
     } catch (error) {
@@ -124,21 +126,11 @@ export default function ProductsPage() {
     setFormState(emptyProduct)
   }, [])
 
-  useEffect(() => {
-    if (!panelOpen) {
-      return
-    }
-    const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') {
-        closePanel()
-      }
-    }
-    window.addEventListener('keydown', handleKeyDown)
-    return () => window.removeEventListener('keydown', handleKeyDown)
-  }, [panelOpen, closePanel])
+  const dialog = useFormDialog(panelOpen, isSaving, closePanel)
 
   const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault()
+    if (isSaving) return
     setIsSaving(true)
     const payload: ProductPayload = normalizePayload(formState)
 
@@ -156,7 +148,6 @@ export default function ProductsPage() {
           icon: 'success',
           title: 'Producto actualizado',
           text: 'Los datos fueron guardados correctamente.',
-          confirmButtonColor: '#2c5f7c',
         })
       } else {
         const created = await productsApi.create(payload)
@@ -165,7 +156,6 @@ export default function ProductsPage() {
           icon: 'success',
           title: 'Producto creado',
           text: 'El nuevo producto fue registrado.',
-          confirmButtonColor: '#2c5f7c',
         })
       }
       closePanel()
@@ -175,7 +165,6 @@ export default function ProductsPage() {
         icon: 'error',
         title: 'Operacion fallida',
         text: message,
-        confirmButtonColor: '#2c5f7c',
       })
     } finally {
       setIsSaving(false)
@@ -188,10 +177,10 @@ export default function ProductsPage() {
       title: 'Desactivar producto',
       text: `Se desactivara ${product.name}.`,
       showCancelButton: true,
+      focusCancel: true,
       confirmButtonText: 'Si, desactivar',
       cancelButtonText: 'Cancelar',
-      confirmButtonColor: '#e67e22',
-      cancelButtonColor: '#7f8c8d',
+      confirmButtonColor: 'var(--text-error)',
     })
 
     if (!result.isConfirmed) {
@@ -204,7 +193,6 @@ export default function ProductsPage() {
         icon: 'error',
         title: 'Operacion fallida',
         text: 'No fue posible identificar el producto.',
-        confirmButtonColor: '#2c5f7c',
       })
       return
     }
@@ -216,7 +204,6 @@ export default function ProductsPage() {
         icon: 'success',
         title: 'Producto desactivado',
         text: 'El producto ya no aparece en la lista activa.',
-        confirmButtonColor: '#2c5f7c',
       })
     } catch (error) {
       const message = error instanceof Error ? error.message : 'No fue posible desactivar el producto.'
@@ -224,7 +211,6 @@ export default function ProductsPage() {
         icon: 'error',
         title: 'Operacion fallida',
         text: message,
-        confirmButtonColor: '#2c5f7c',
       })
     }
   }
@@ -234,7 +220,7 @@ export default function ProductsPage() {
 
     const loadInitialProducts = async () => {
       try {
-        const data = await productsApi.list()
+        const data = await productsApi.list({ loading: 'silent', bypassCache: true })
         if (cancelled) {
           return
         }
@@ -259,32 +245,25 @@ export default function ProductsPage() {
 
   return (
     <AdminLayout
-      title="Productos"
-      subtitle="Catalogo de repuestos con inventario y servicios sin control de stock."
+      title="Productos y servicios"
+      subtitle="Catalogo, precios e inventario."
       actionLabel={canManage ? 'Nuevo producto' : undefined}
       onAction={canManage ? openCreatePanel : undefined}
     >
-      <div className="admin-toolbar">
-        <label className="search-field">
-          <span>Buscar</span>
-          <input
-            type="search"
-            placeholder="Nombre, SKU o descripcion"
-            value={query}
-            onChange={(event) => setQuery(event.target.value)}
-          />
-        </label>
-        <button className="btn btn-ghost" type="button" onClick={loadProducts}>
-          Actualizar lista
-        </button>
-      </div>
+      <AdminListToolbar
+        placeholder="Buscar nombre, SKU o descripcion…"
+        value={query}
+        onSearch={setQuery}
+        onRefresh={loadProducts}
+        disabled={status === 'loading'}
+      />
 
       {status === 'loading' && (
         <ListLoadingState label="Cargando productos..." />
       )}
 
       {status === 'error' && (
-        <div className="state-card state-error">
+        <div className="state-card state-error" role="alert">
           <p>{errorMessage}</p>
           <button className="btn btn-secondary" type="button" onClick={loadProducts}>
             Reintentar
@@ -321,10 +300,12 @@ export default function ProductsPage() {
                     <div className="cell-title">{product.name}</div>
                     <span className="cell-subtitle">{product.description || 'Sin descripcion'}</span>
                   </td>
-                  <td><span className="badge">{productTypeLabels[product.type ?? 'part']}</span></td>
+                  <td><span className={product.type === 'service' ? 'badge service-badge' : 'badge'}>{productTypeLabels[product.type ?? 'part']}</span></td>
                   <td>{product.sku}</td>
                   <td>${product.price.toLocaleString('es-CL')}</td>
-                  <td>{product.type === 'service' ? 'No aplica' : product.stock ?? 0}</td>
+                  <td className={product.type !== 'service' && !product.stock ? 'stock-empty' : undefined}>
+                    {product.type === 'service' ? 'No aplica' : product.stock ?? 0}
+                  </td>
                   {canManage && <td>
                     <div className="row-actions">
                       <button
@@ -351,22 +332,38 @@ export default function ProductsPage() {
               ))}
             </tbody>
           </table>
+          <div className="admin-list-count" role="status">{filteredProducts.length} {filteredProducts.length === 1 ? 'producto' : 'productos'}</div>
         </div>
       )}
 
       {canManage && panelOpen && (
-        <div className="modal-overlay" role="dialog" aria-modal="true" onClick={closePanel}>
+        <div className="modal-overlay" role="dialog" aria-modal="true" aria-labelledby="admin-form-title" {...dialog}>
           <div className="modal" onClick={(event) => event.stopPropagation()}>
             <div className="modal-header">
               <div>
-                <h2>{selectedProduct ? 'Editar producto' : 'Nuevo producto'}</h2>
-                <p>Completa la informacion requerida para guardar.</p>
+                <h2 id="admin-form-title">{selectedProduct ? 'Editar producto' : 'Nuevo producto'}</h2>
+                <p>Define el tipo, precio e inventario.</p>
               </div>
-              <button className="btn btn-ghost" type="button" onClick={closePanel}>
-                Cerrar
-              </button>
+              <button className="btn btn-ghost" type="button" onClick={closePanel} aria-label="Cerrar" disabled={isSaving}>×</button>
             </div>
             <form className="form-grid" onSubmit={handleSubmit}>
+              <label className="field field-full">
+                <span>Tipo de producto</span>
+                <select
+                  value={formState.type ?? 'part'}
+                  onChange={(event) =>
+                    setFormState((prev) => ({
+                      ...prev,
+                      type: event.target.value as ProductType,
+                      stock: event.target.value === 'service' ? 0 : prev.stock,
+                    }))
+                  }
+                >
+                  {Object.entries(productTypeLabels).map(([value, label]) => (
+                    <option key={value} value={value}>{label}</option>
+                  ))}
+                </select>
+              </label>
               <label className="field">
                 <span>Nombre</span>
                 <input
@@ -394,7 +391,7 @@ export default function ProductsPage() {
                 />
               </label>
               <label className="field">
-                <span>Precio</span>
+                <span>Precio (CLP)</span>
                 <input
                   type="number"
                   min="0"
@@ -404,23 +401,6 @@ export default function ProductsPage() {
                   }
                   required
                 />
-              </label>
-              <label className="field">
-                <span>Tipo</span>
-                <select
-                  value={formState.type ?? 'part'}
-                  onChange={(event) =>
-                    setFormState((prev) => ({
-                      ...prev,
-                      type: event.target.value as ProductType,
-                      stock: event.target.value === 'service' ? 0 : prev.stock,
-                    }))
-                  }
-                >
-                  {Object.entries(productTypeLabels).map(([value, label]) => (
-                    <option key={value} value={value}>{label}</option>
-                  ))}
-                </select>
               </label>
               {formState.type !== 'service' && <label className="field">
                 <span>Stock</span>
@@ -433,7 +413,12 @@ export default function ProductsPage() {
                   }
                 />
               </label>}
+              {formState.type === 'service' && <small className="service-stock-note">Los servicios no requieren control de inventario.</small>}
               <div className="form-actions field-full">
+                <small>* Campo obligatorio</small>
+                <button className="btn btn-ghost" type="button" onClick={closePanel} disabled={isSaving}>
+                  Cancelar
+                </button>
                 <button
                   className="btn btn-primary"
                   type="submit"
@@ -460,9 +445,6 @@ export default function ProductsPage() {
                     : selectedProduct
                       ? 'Guardar cambios'
                       : 'Crear producto'}
-                </button>
-                <button className="btn btn-ghost" type="button" onClick={closePanel}>
-                  Cancelar
                 </button>
               </div>
             </form>

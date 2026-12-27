@@ -1,6 +1,7 @@
+import { useFormDialog } from '../../ui/dialogFocus.ts'
 import { formatCustomerName } from '../../utils/customerName.ts'
-import { useEffect, type FormEvent } from 'react'
-import Swal from 'sweetalert2'
+import { useId, useRef, useState, type FormEvent } from 'react'
+import Swal from '../../ui/alerts.ts'
 import type { Customer, CustomerPayload } from '../../types/customers.ts'
 import {
   formatChileanRut,
@@ -69,31 +70,33 @@ export default function CustomerForm({
   onSubmit,
   onClose,
 }: CustomerFormProps) {
-  // Manejo de la tecla Escape para cerrar el diálogo de forma natural
-  useEffect(() => {
-    const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') {
-        onClose()
-      }
-    }
-    window.addEventListener('keydown', handleKeyDown)
-    return () => window.removeEventListener('keydown', handleKeyDown)
-  }, [onClose])
+  const formId = useId()
+  const nameInput = useRef<HTMLInputElement>(null)
+  const rutInput = useRef<HTMLInputElement>(null)
+  const emailInput = useRef<HTMLInputElement>(null)
+  const [submitted, setSubmitted] = useState(false)
+  const [rutTouched, setRutTouched] = useState(false)
+  const [emailTypeMismatch, setEmailTypeMismatch] = useState(false)
+  const nameInvalid = !formState.name.trim()
+  const rut = formState.rut?.trim() ?? ''
+  const rutInvalid = Boolean(rut) && !isValidChileanRut(rut)
+  const showNameError = submitted && nameInvalid
+  const showRutError = (submitted || rutTouched) && rutInvalid
+  const showEmailError = submitted && emailTypeMismatch
+  const dialog = useFormDialog(true, isSaving, onClose)
 
   /**
    * Valida si hay cambios pendientes antes de procesar el submit.
    * Si está en modo edición y no hay cambios detectados, interrumpe el evento y muestra una alerta.
    */
   const handleValidationAndSubmit = (event: FormEvent<HTMLFormElement>) => {
-    const rut = formState.rut?.trim() ?? ''
-    if (rut && !isValidChileanRut(rut)) {
+    setSubmitted(true)
+    const emailInvalid = emailInput.current?.validity.typeMismatch ?? false
+    setEmailTypeMismatch(emailInvalid)
+    if (nameInvalid || rutInvalid || emailInvalid) {
       event.preventDefault()
-      void Swal.fire({
-        icon: 'warning',
-        title: 'RUT inválido',
-        text: 'Ingresa un RUT chileno válido con su dígito verificador.',
-        confirmButtonColor: '#2c5f7c',
-      })
+      const invalidInput = nameInvalid ? nameInput : rutInvalid ? rutInput : emailInput
+      requestAnimationFrame(() => invalidInput.current?.focus())
       return
     }
     if (isEditing && !isDirty) {
@@ -113,21 +116,21 @@ export default function CustomerForm({
   }
 
   return (
-    <div className="modal-overlay" role="dialog" aria-modal="true" onClick={onClose}>
+    <div className="modal-overlay" role="dialog" aria-modal="true" aria-labelledby={`${formId}-title`} {...dialog}>
       <div className="modal" onClick={(event) => event.stopPropagation()}>
         <div className="modal-header">
           <div>
-            <h2>{selectedCustomer ? 'Editar cliente' : 'Nuevo cliente'}</h2>
-            <p>Completa la informacion requerida para guardar.</p>
+            <h2 id={`${formId}-title`}>{selectedCustomer ? 'Editar cliente' : 'Nuevo cliente'}</h2>
+            <p>Registra los datos de contacto.</p>
           </div>
-          <button className="btn btn-ghost" type="button" onClick={onClose}>
-            Cerrar
-          </button>
+          <button className="btn btn-ghost" type="button" onClick={onClose} aria-label="Cerrar" disabled={isSaving}>×</button>
         </div>
-        <form className="form-grid" onSubmit={handleValidationAndSubmit}>
-          <label className="field">
-            <span>Nombre completo</span>
+        <form className="form-grid" onSubmit={handleValidationAndSubmit} noValidate>
+          <div className="field">
+            <label className="field-label" htmlFor={`${formId}-name`}>Nombre completo</label>
             <input
+              ref={nameInput}
+              id={`${formId}-name`}
               type="text"
               autoComplete="name"
               onBlur={() =>
@@ -136,11 +139,16 @@ export default function CustomerForm({
               value={formState.name}
               onChange={(event) => setFormState((prev) => ({ ...prev, name: event.target.value }))}
               required
+              aria-invalid={showNameError ? true : undefined}
+              aria-describedby={showNameError ? `${formId}-name-error` : undefined}
             />
-          </label>
-          <label className="field">
-            <span>RUT (opcional)</span>
+            {showNameError && <small id={`${formId}-name-error`} className="field-error">Ingresa el nombre completo.</small>}
+          </div>
+          <div className="field">
+            <label className="field-label" htmlFor={`${formId}-rut`}>RUT</label>
             <input
+              ref={rutInput}
+              id={`${formId}-rut`}
               type="text"
               inputMode="text"
               autoComplete="off"
@@ -148,37 +156,50 @@ export default function CustomerForm({
               onChange={(event) =>
                 setFormState((prev) => ({ ...prev, rut: event.target.value }))
               }
-              onBlur={() =>
+              onBlur={() => {
+                setRutTouched(true)
                 setFormState((prev) => ({
                   ...prev,
                   rut: prev.rut ? formatChileanRut(prev.rut) : '',
                 }))
-              }
+              }}
               placeholder="12.345.678-5"
-              aria-invalid={Boolean(formState.rut) && !isValidChileanRut(formState.rut ?? '')}
+              aria-invalid={showRutError ? true : undefined}
+              aria-describedby={showRutError ? `${formId}-rut-error` : undefined}
             />
-            {formState.rut && !isValidChileanRut(formState.rut) && (
-              <small className="field-error">El RUT y su dígito verificador no son válidos.</small>
+            {showRutError && (
+              <small id={`${formId}-rut-error`} className="field-error">Revisa el RUT y su digito verificador.</small>
             )}
-          </label>
-          <label className="field">
-            <span>Email (opcional)</span>
+          </div>
+          <div className="field">
+            <label className="field-label" htmlFor={`${formId}-email`}>Correo electronico</label>
             <input
+              ref={emailInput}
+              id={`${formId}-email`}
               type="email"
+              autoComplete="email"
               value={formState.email ?? ''}
-              onChange={(event) => setFormState((prev) => ({ ...prev, email: event.target.value }))}
+              onChange={(event) => {
+                setEmailTypeMismatch(event.currentTarget.validity.typeMismatch)
+                setFormState((prev) => ({ ...prev, email: event.target.value }))
+              }}
+              aria-invalid={showEmailError ? true : undefined}
+              aria-describedby={showEmailError ? `${formId}-email-error` : undefined}
             />
-          </label>
+            {showEmailError && (
+              <small id={`${formId}-email-error`} className="field-error">Ingresa un correo electronico valido.</small>
+            )}
+          </div>
           <label className="field">
-            <span>Teléfono (opcional)</span>
+            <span>Telefono</span>
             <input
               type="text"
               value={formState.phone ?? ''}
               onChange={(event) => setFormState((prev) => ({ ...prev, phone: event.target.value }))}
             />
           </label>
-          <label className="field">
-            <span>Dirección (opcional)</span>
+          <label className="field field-full">
+            <span>Direccion</span>
             <input
               type="text"
               value={formState.address ?? ''}
@@ -203,6 +224,10 @@ export default function CustomerForm({
             </label>
           )}
           <div className="form-actions field-full">
+            <small>* Campo obligatorio</small>
+            <button className="btn btn-ghost" type="button" onClick={onClose} disabled={isSaving}>
+              Cancelar
+            </button>
             <button
               className="btn btn-primary"
               type="submit"
@@ -215,9 +240,6 @@ export default function CustomerForm({
                 : selectedCustomer
                   ? 'Guardar cambios'
                   : 'Crear cliente'}
-            </button>
-            <button className="btn btn-ghost" type="button" onClick={onClose}>
-              Cancelar
             </button>
           </div>
         </form>
