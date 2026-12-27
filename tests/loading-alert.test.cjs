@@ -17,10 +17,11 @@ function setup() {
     fire: (options) => {
       popup = { title: options.title }
       shown.push(options)
-      options.didOpen()
+      options.didOpen(popup)
       return Promise.resolve({})
     },
     close: () => { closed++; popup = null },
+    getTitle: () => ({ set textContent(value) { popup.title = value } }),
     showLoading: () => {},
   }
   const source = fs.readFileSync(path.join(__dirname, '../src/ui/loadingAlert.ts'), 'utf8')
@@ -31,7 +32,7 @@ function setup() {
   vm.runInNewContext(code, {
     exports,
     require: (name) => {
-      assert.equal(name, 'sweetalert2')
+      assert.equal(name, './alerts.ts')
       return swal
     },
     setTimeout: (callback) => { const id = nextTimerId++; timers.set(id, callback); return id },
@@ -40,6 +41,7 @@ function setup() {
   return {
     ...exports,
     shown,
+    get title() { return popup?.title },
     get closed() { return closed },
     replacePopup: () => { popup = { title: 'Confirmación ajena' } },
     flush: () => {
@@ -65,7 +67,9 @@ test('concurrent requests share a dialog until the last request finishes', () =>
   assert.equal(state.shown.length, 1)
   assert.equal(state.shown[0].allowOutsideClick, false)
   assert.equal(state.shown[0].allowEscapeKey, false)
+  assert.equal(state.title, 'Procesando…')
   first()
+  assert.equal(state.title, 'Cargando técnicos…')
   assert.equal(state.closed, 0)
   second()
   assert.equal(state.closed, 1)
@@ -107,11 +111,26 @@ test('all list, session, tracking and mutation requests have titles; polling sta
   for (const resource of ['customers', 'technicians', 'products', 'users', 'service-orders']) {
     assert.match(state.requestLoadingTitle('get', '/' + resource), /^Cargando /)
   }
-  assert.equal(state.requestLoadingTitle('post', '/auth/login'), 'Iniciando sesión…')
+  assert.equal(state.requestLoadingTitle('post', '/auth/login'), 'Iniciando sesion…')
   assert.equal(state.requestLoadingTitle('get', '/auth/profile'), 'Validando permisos…')
   assert.equal(state.requestLoadingTitle('get', '/tracking/token'), 'Consultando estado…')
-  assert.equal(state.requestLoadingTitle('post', '/service-orders/id/print'), 'Enviando impresión…')
+  assert.equal(state.requestLoadingTitle('post', '/service-orders/id/print'), 'Enviando impresion…')
   assert.equal(state.requestLoadingTitle('patch', '/customers/id'), 'Guardando…')
   assert.equal(state.requestLoadingTitle('delete', '/customers/id'), 'Eliminando…')
   assert.equal(state.requestLoadingTitle('get', '/print-jobs/id'), undefined)
+})
+
+test('a late request keeps the same popup and duplicate cleanup is harmless', () => {
+  const state = setup()
+  const first = state.startLoadingAlert('Uno')
+  state.flush()
+  const last = state.startLoadingAlert('Dos')
+  assert.equal(state.title, 'Procesando…')
+  first()
+  first()
+  assert.equal(state.title, 'Dos')
+  assert.equal(state.shown.length, 1)
+  last()
+  last()
+  assert.equal(state.closed, 1)
 })
