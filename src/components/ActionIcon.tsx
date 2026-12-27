@@ -1,4 +1,4 @@
-export type ActionIconName = 'history' | 'view' | 'edit' | 'print' | 'disable' | 'delete'
+export type ActionIconName = 'history' | 'view' | 'edit' | 'print' | 'disable' | 'delete' | 'more'
 
 type ActionIconProps = {
   name: ActionIconName
@@ -43,6 +43,13 @@ export default function ActionIcon({ name }: ActionIconProps) {
         <>
           <circle cx="12" cy="12" r="9" />
           <path d="m5.6 5.6 12.8 12.8" />
+        </>
+      )}
+      {name === 'more' && (
+        <>
+          <circle cx="5" cy="12" r="1" />
+          <circle cx="12" cy="12" r="1" />
+          <circle cx="19" cy="12" r="1" />
         </>
       )}
       {name === 'delete' && (

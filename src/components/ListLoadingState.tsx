@@ -5,6 +5,7 @@ type ListLoadingStateProps = {
 export default function ListLoadingState({ label }: ListLoadingStateProps) {
   return (
     <div className="state-card list-loading-state" role="status">
+      <span className="btn-spinner" aria-hidden="true" />
       <p>{label}</p>
     </div>
   )

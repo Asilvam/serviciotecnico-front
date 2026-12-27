@@ -6,12 +6,29 @@ import type {
   PrintTicketResult,
   ServiceOrder,
   ServiceOrderCreateResponse,
+  ServiceOrderListFilters,
+  ServiceOrderListPage,
   UpdateServiceOrderPayload,
 } from '../types/serviceOrders.ts'
 
+function listQuery(filters: ServiceOrderListFilters) {
+  const query = new URLSearchParams({ view: filters.view })
+  if (filters.search) query.set('search', filters.search)
+  if (filters.status) query.set('status', filters.status)
+  if (filters.month) query.set('month', filters.month)
+  return query
+}
+
 export const serviceOrdersApi = {
-  list(options: RequestOptions = {}) {
-    return apiClient.get<ServiceOrder[]>('/service-orders', options)
+  listPage(filters: ServiceOrderListFilters & { page: number }, options: RequestOptions = {}) {
+    const query = listQuery(filters)
+    query.set('page', String(filters.page))
+    return apiClient.get<ServiceOrderListPage>(`/service-orders/list?${query}`, { ...options, bypassCache: true, cacheTtlMs: 0 })
+  },
+  listForExport(filters: ServiceOrderListFilters) {
+    return apiClient.get<ServiceOrder[]>(`/service-orders/export?${listQuery(filters)}`, {
+      bypassCache: true, cacheTtlMs: 0, loading: 'silent',
+    })
   },
   listByCustomer(customerId: string, options: RequestOptions = {}) {
     const query = new URLSearchParams({ customerId })
@@ -21,6 +38,7 @@ export const serviceOrdersApi = {
     const result = await apiClient.post<ServiceOrderCreateResponse>(
       '/service-orders',
       payload,
+      { loading: 'silent' },
     )
     if (
       !payload.deviceBrandId ||
@@ -33,6 +51,7 @@ export const serviceOrdersApi = {
     const result = await apiClient.patch<ServiceOrder>(
       `/service-orders/${id}`,
       payload,
+      { loading: 'silent' },
     )
     if (
       (payload.deviceBrand && !payload.deviceBrandId) ||
@@ -50,7 +69,7 @@ export const serviceOrdersApi = {
   print(id: string, printerProfile: PrinterProfile) {
     return apiClient.post<PrintTicketResult>(`/service-orders/${id}/print`, {
       printerProfile,
-    })
+    }, { loading: 'silent' })
   },
   getPrintJob(jobId: string) {
     return apiClient.get<PrintJob>(`/print-jobs/${jobId}`, {

@@ -59,7 +59,7 @@ export function ProtectedRoute({ children, allowedRoles }: ProtectedRouteProps) 
   }
 
   if (!verifiedRole) {
-    return <div className="route-loading">Validando permisos...</div>
+    return <div className="route-loading" role="status">Validando permisos...</div>
   }
 
   if (allowedRoles && !allowedRoles.includes(verifiedRole as AppRole)) {

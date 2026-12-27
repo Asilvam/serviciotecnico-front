@@ -1,5 +1,5 @@
 import { useNavigate } from 'react-router-dom'
-import Swal from 'sweetalert2'
+import Swal from '../ui/alerts.ts'
 import { clearSession } from './session.ts'
 
 /**
@@ -28,8 +28,6 @@ export function useLogout() {
       showCancelButton: true,
       confirmButtonText: 'Si, salir',
       cancelButtonText: 'Cancelar',
-      confirmButtonColor: '#2c5f7c',
-      cancelButtonColor: '#7f8c8d',
     })
 
     if (!result.isConfirmed) {

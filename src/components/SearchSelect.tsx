@@ -19,6 +19,7 @@ type Props = {
   disabled?: boolean
   required?: boolean
   loading?: boolean
+  loadingLabel?: string
   error?: string
   emptyLabel?: string
   allowClear?: boolean
@@ -159,7 +160,7 @@ export default function SearchSelect(props: Props) {
           id={`${id}-value`}
           className={current ? '' : 'search-select-placeholder'}
         >
-          {current || props.placeholder}
+          {props.loading && !open ? (props.loadingLabel ?? 'Cargando…') : current || props.placeholder}
         </span>
         <span aria-hidden="true">▾</span>
       </button>
@@ -182,7 +183,8 @@ export default function SearchSelect(props: Props) {
           {props.value && <option value={props.value}>{current}</option>}
         </select>
       )}
-      {invalid && <small role="alert">{props.placeholder}.</small>}
+      {!open && props.error && <small className="field-error" role="alert">{props.error}</small>}
+      {invalid && !props.loading && !props.error && <small role="alert">{props.placeholder}.</small>}
       {open && !props.disabled && (
         <div ref={popup} popover="manual" className="search-select-popup" style={{ left: menuLayout.left, width: menuLayout.width, top: menuLayout.above ? 'auto' : menuLayout.top, bottom: menuLayout.above ? menuLayout.top : 'auto', '--select-list-height': `${menuLayout.listHeight}px` } as React.CSSProperties}>
           {props.searchable !== false && (
@@ -221,7 +223,7 @@ export default function SearchSelect(props: Props) {
             aria-labelledby={`${id}-label`}
             className="search-select-list"
           >
-            {!props.required && props.allowClear !== false && !query && (
+            {!props.required && !props.loading && !props.error && props.allowClear !== false && !query && (
               <button
                 type="button"
                 role="option"
@@ -248,7 +250,7 @@ export default function SearchSelect(props: Props) {
                 {option.name}
               </button>
             ))}
-            {props.loading && <p role="status">Cargando…</p>}
+            {props.loading && <p role="status">{props.loadingLabel ?? 'Cargando…'}</p>}
             {props.error && <p role="alert">{props.error}</p>}
             {!props.loading && !props.error && !options.length && (
               <p role="status">Sin coincidencias.</p>

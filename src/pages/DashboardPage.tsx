@@ -1,80 +1,109 @@
-import ServiceBusinessBrand from '../components/ServiceBusinessBrand.tsx'
+import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { getSession } from '../auth/session.ts'
-import { useLogout } from '../auth/useLogout.ts'
+import { serviceOrdersApi } from '../api/serviceOrdersApi.ts'
 import { hasCapability } from '../auth/capabilities.ts'
+import { getSession } from '../auth/session.ts'
 import AppFooter from '../components/AppFooter.tsx'
+import AppHeader from '../components/AppHeader.tsx'
+import ListLoadingState from '../components/ListLoadingState.tsx'
+import PrinterStatusIndicator from '../components/PrinterStatusIndicator.tsx'
+import type { ServiceOrderListPage } from '../types/serviceOrders.ts'
+import { orderStatusLabels } from '../utils/orderStatusOptions.ts'
+
+const metrics = [
+  ['pending', 'Pendientes'],
+  ['in_progress', 'En reparacion'],
+  ['completed', 'Listos para entrega'],
+] as const
 
 export default function DashboardPage() {
-  const session = getSession()
-  const role = session?.role
-  const handleLogout = useLogout()
+  const role = getSession()?.role
+  const [page, setPage] = useState<ServiceOrderListPage | null>(null)
+  const [failed, setFailed] = useState(false)
+  const [attempt, setAttempt] = useState(0)
+
+  useEffect(() => {
+    const request = new AbortController()
+    const timer = window.setTimeout(() => {
+      void serviceOrdersApi.listPage({ view: 'work', page: 1 }, {
+        signal: request.signal, loading: 'silent',
+      }).then(result => {
+        if (!request.signal.aborted) setPage(result)
+      }).catch(() => {
+        if (!request.signal.aborted) setFailed(true)
+      })
+    }, 0)
+    return () => {
+      window.clearTimeout(timer)
+      request.abort()
+    }
+  }, [attempt])
 
   return (
     <div className="app-shell">
-      <header className="topbar">
-        <div className="container topbar-inner">
-          <ServiceBusinessBrand />
-          <nav className="topbar-actions">
-            <span className="session-email">{session?.email}</span>
-            <button type="button" className="btn btn-ghost" onClick={handleLogout}>
-              Cerrar sesion
-            </button>
-          </nav>
+      <AppHeader />
+      <main className="container dashboard">
+        <div className="admin-header">
+          <div>
+            <h1>Panel principal</h1>
+            <p>{role === 'technician' ? 'Consulta las ordenes que tienes asignadas.' : 'Gestiona las operaciones de tu servicio tecnico.'}</p>
+          </div>
+          {hasCapability(role, 'create_orders') && (
+            <Link to="/service-orders" state={{ newOrder: true }} className="btn btn-primary">
+              <span aria-hidden="true">＋</span> Nueva orden
+            </Link>
+          )}
         </div>
-      </header>
-
-      <main className="container main-content admin-main">
-        <section className="panel dashboard-panel">
-          <div className="dashboard-header">
-            <div>
-              <h1>Dashboard</h1>
-              <p>Sesion activa para: {session?.email}</p>
-              <p>Accesos disponibles segun tu rol.</p>
-            </div>
+        {failed ? (
+          <div className="state-card">
+            <p role="alert">No se pudieron cargar las ordenes.</p>
+            <button className="btn btn-secondary" onClick={() => {
+              setFailed(false)
+              setAttempt(value => value + 1)
+            }}>Reintentar</button>
           </div>
-
-          <div className="dashboard-grid">
-            {hasCapability(role, 'view_customers') && <Link to="/customers" className="dashboard-card">
-              <span className="card-label">Clientes</span>
-              <h2>Customers</h2>
-              <p>Gestiona datos, contacto y estado de clientes.</p>
-              <span className="card-cta">Administrar clientes</span>
-            </Link>}
-            {hasCapability(role, 'view_technicians') && <Link to="/technicians" className="dashboard-card">
-              <span className="card-label">Tecnicos</span>
-              <h2>Technicians</h2>
-              <p>Controla especialidades, contacto y disponibilidad.</p>
-              <span className="card-cta">{hasCapability(role, 'manage_technicians') ? 'Administrar tecnicos' : 'Consultar tecnicos'}</span>
-            </Link>}
-            {hasCapability(role, 'view_products') && <Link to="/products" className="dashboard-card">
-              <span className="card-label">Productos</span>
-              <h2>Productos (incluye servicios)</h2>
-              <p>Catalogo, precios e inventario de repuestos y servicios.</p>
-              <span className="card-cta">{hasCapability(role, 'manage_products') ? 'Administrar productos' : 'Consultar productos'}</span>
-            </Link>}
-            {hasCapability(role, 'view_orders') && <Link to="/service-orders" className="dashboard-card">
-              <span className="card-label">Ordenes</span>
-              <h2>Ordenes de servicio</h2>
-              <p>Seguimiento de estado, prioridad y atencion de cada solicitud.</p>
-              <span className="card-cta">{role === 'technician' ? 'Ver mis ordenes' : 'Administrar ordenes'}</span>
-            </Link>}
-            {role === 'admin' && <Link to="/service-business" className="dashboard-card">
-              <span className="card-label">Administración</span>
-              <h2>Datos del servicio técnico</h2>
-              <p>Configura el nombre comercial y el teléfono de atención.</p>
-              <span className="card-cta">Editar datos</span>
-            </Link>}
-            {hasCapability(role, 'manage_users') && <Link to="/users" className="dashboard-card">
-              <span className="card-label">Usuarios</span>
-              <h2>Users</h2>
-              <p>Roles, accesos y gestion de usuarios activos.</p>
-              <span className="card-cta">Administrar usuarios</span>
-            </Link>}
-          </div>
-        </section>
+        ) : !page ? <ListLoadingState label="Cargando ordenes…" /> : (
+          <>
+            <dl className="dashboard-stats">
+              {metrics.map(([key, label]) => (
+                <div key={key} className="panel">
+                  <dt>{label}</dt>
+                  <dd>{page.counts[key] ?? 0}</dd>
+                </div>
+              ))}
+            </dl>
+            <section className="panel">
+              <div className="dashboard-heading">
+                <h2>Ultimas ordenes</h2>
+                <Link to="/service-orders">Ver todas →</Link>
+              </div>
+              {page.items.length === 0 && <p>No hay ordenes en esta vista.</p>}
+              <ul>
+                {page.items.slice(0, 3).map(order => {
+                  const status = order.status ?? 'pending'
+                  return (
+                    <li key={order.id ?? order._id ?? order.orderNumber}>
+                      <div>
+                        <strong>{[order.deviceBrand, order.deviceModel].filter(Boolean).join(' ') || order.deviceType}</strong>
+                        <small>{order.orderNumber}</small>
+                      </div>
+                      <span className={`order-state order-state--${status}`}>
+                        <span className="order-state-dot" aria-hidden="true" />{orderStatusLabels[status]}
+                      </span>
+                    </li>
+                  )
+                })}
+              </ul>
+            </section>
+          </>
+        )}
+        {hasCapability(role, 'print_orders') && (
+          <section className="panel">
+            <h2>Estado del sistema</h2>
+            <PrinterStatusIndicator refreshKey={0} />
+          </section>
+        )}
       </main>
-
       <AppFooter />
     </div>
   )

@@ -1,3 +1,4 @@
+import { withoutAccents } from '../ui/withoutAccents.ts'
 import ServiceBusinessBrand from '../components/ServiceBusinessBrand.tsx'
 import { useEffect, useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
@@ -12,8 +13,9 @@ import {
 
 export default function TrackingPage() {
   const { token = '' } = useParams()
+  const [attempt, setAttempt] = useState(0)
   const [tracking, setTracking] = useState<PublicTrackingResult>()
-  const [error, setError] = useState<{ message: string; expired: boolean }>()
+  const [error, setError] = useState<{ message: string; expired: boolean; retryable: boolean }>()
 
   useEffect(() => {
     let active = true
@@ -36,6 +38,7 @@ export default function TrackingPage() {
             requestError instanceof Error
               ? requestError.message
               : 'No fue posible consultar la orden.',
+          retryable: requestError instanceof ApiError && (!requestError.status || requestError.status >= 500),
           expired: requestError instanceof ApiError && requestError.status === 410,
         })
       })
@@ -43,13 +46,14 @@ export default function TrackingPage() {
     return () => {
       active = false
     }
-  }, [token])
+  }, [token, attempt])
 
   const displayError = token
     ? error
     : {
         message: 'El enlace de seguimiento no es valido.',
         expired: false,
+        retryable: false,
       }
 
   return (
@@ -62,7 +66,7 @@ export default function TrackingPage() {
 
       <main className="container main-content tracking-main">
         <section className="panel tracking-card" aria-live="polite">
-          <p className="tracking-eyebrow">Seguimiento de reparación</p>
+          <p className="tracking-eyebrow">Seguimiento de reparacion</p>
           {!tracking && !displayError && <p>Consultando estado...</p>}
 
           {displayError && (
@@ -70,9 +74,15 @@ export default function TrackingPage() {
               <h1>
                 {displayError.expired
                   ? 'Seguimiento expirado'
-                  : 'No encontramos la orden'}
+                  : displayError.retryable ? 'No se pudo consultar la orden' : 'No encontramos la orden'}
               </h1>
               <p className="api-error">{displayError.message}</p>
+              {displayError.retryable && (
+                <button type="button" className="btn btn-primary" onClick={() => {
+                  setError(undefined)
+                  setAttempt(value => value + 1)
+                }}>Reintentar</button>
+              )}
               <Link to="/" className="btn btn-secondary">
                 Volver al inicio
               </Link>
@@ -90,7 +100,7 @@ export default function TrackingPage() {
                   </p>
                 </div>
                 <span className={`tracking-status status-${tracking.status}`}>
-                  {tracking.statusLabelEs}
+                  {withoutAccents(tracking.statusLabelEs)}
                 </span>
               </div>
 
@@ -100,7 +110,7 @@ export default function TrackingPage() {
                   <dd>{formatChileCalendarDate(tracking.estimatedDelivery)}</dd>
                 </div>
                 <div>
-                  <dt>Última actualización</dt>
+                  <dt>Ultima actualizacion</dt>
                   <dd>{formatChileDateTime(tracking.updatedAt)}</dd>
                 </div>
                 {tracking.trackingExpiresAt && (
@@ -112,7 +122,7 @@ export default function TrackingPage() {
               </dl>
 
               <p className="tracking-note">
-                Conserva este enlace para volver a consultar el avance de tu reparación.
+                Conserva este enlace para volver a consultar el avance de tu reparacion.
               </p>
             </>
           )}

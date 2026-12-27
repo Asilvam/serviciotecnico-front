@@ -1,31 +1,43 @@
 :root {
   --navy-950: #1a2332;
-  --navy-800: #2c5f7c;
+  --navy-800: #24647d;
   --cyan-500: #4a9fbf;
   --copper-500: #e67e22;
-  --slate-900: #2c3e50;
-  --slate-600: #7f8c8d;
-  --slate-100: #ecf0f1;
+  --slate-900: #243746;
+  --slate-600: #64748b;
+  --slate-700: #596a80;
+  --slate-100: #f4f7f9;
   --pure-white: #ffffff;
-  --ink-950: #1c1c1c;
   --success-500: #27ae60;
   --danger-500: #e74c3c;
 
   --text: var(--slate-900);
-  --text-h: var(--ink-950);
-  --text-muted: var(--slate-600);
+  --text-h: var(--text);
+  --text-muted: var(--slate-700);
+  --text-error: #a12b22;
+  --text-success: #176647;
   --bg: var(--slate-100);
   --bg-elevated: var(--pure-white);
   --bg-strong: var(--navy-950);
-  --border: color-mix(in srgb, var(--slate-600) 35%, transparent);
+  --border: #e2e8f0;
+  --control-border: #cbd5e1;
+  --table-head: #eef3f6;
+  --selected: #e8f1f5;
   --accent: var(--navy-800);
-  --accent-hover: var(--cyan-500);
-  --accent-soft: color-mix(in srgb, var(--cyan-500) 22%, transparent);
+  --accent-hover: #1b5065;
+  --accent-soft: color-mix(in srgb, var(--accent) 18%, transparent);
   --cta: var(--copper-500);
-  --shadow-soft: 0 12px 26px color-mix(in srgb, var(--navy-950) 16%, transparent);
+  --radius-control: 7px;
+  --radius-surface: 10px;
+  --radius-dialog: 16px;
+  --shadow-soft: 0 2px 8px rgb(36 55 70 / 6%);
+  --page-width: 1440px;
+  --gutter: 4%;
+  --font-body: .875rem;
+  --font-caption: .75rem;
+  --font-title: 1.75rem;
 
-  font-family: Inter, 'Segoe UI', Roboto, Arial, sans-serif;
-  font-size: 17px;
+  font-family: system-ui, sans-serif;
   line-height: 1.45;
   color: var(--text);
   background: var(--bg);
@@ -41,9 +53,17 @@
 
 body {
   margin: 0;
-  min-width: 768px;
-  background: radial-gradient(circle at top, rgba(74, 159, 191, 0.18), transparent 55%),
-    var(--bg);
+  font-size: var(--font-body);
+  background: var(--bg);
+}
+
+button, input, select, textarea {
+  font-family: inherit;
+}
+
+:where(button, a, input, select, textarea):focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
 }
 
 a {
@@ -55,11 +75,12 @@ a {
 }
 
 @media (max-width: 1024px) {
-  :root {
-    font-size: 16px;
-  }
+  :root { --gutter: 18px; }
+}
 
-  body {
-    min-width: 0;
+@media (max-width: 650px) {
+  :root {
+    --gutter: 12px;
+    --font-title: 1.4375rem;
   }
 }

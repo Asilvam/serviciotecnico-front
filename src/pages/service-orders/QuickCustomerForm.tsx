@@ -1,5 +1,7 @@
 import { formatCustomerName } from '../../utils/customerName.ts'
-import { useEffect, useState, type FormEvent } from 'react'
+import { useState, type FormEvent } from 'react'
+import OrderDialog from './OrderDialog.tsx'
+import { confirmDraftDiscard } from './confirmDraftDiscard.ts'
 import type { CustomerPayload } from '../../types/customers.ts'
 import {
   formatChileanRut,
@@ -10,6 +12,7 @@ import {
 type QuickCustomerFormProps = {
   onCreate: (payload: CustomerPayload) => Promise<void>
   onClose: () => void
+  returnFocus: HTMLElement | null
 }
 
 const emptyCustomer: CustomerPayload = {
@@ -23,28 +26,26 @@ const emptyCustomer: CustomerPayload = {
 export default function QuickCustomerForm({
   onCreate,
   onClose,
+  returnFocus,
 }: QuickCustomerFormProps) {
   const [formState, setFormState] = useState<CustomerPayload>(emptyCustomer)
   const [isSaving, setIsSaving] = useState(false)
   const [errorMessage, setErrorMessage] = useState('')
   const rutIsInvalid = Boolean(formState.rut?.trim()) && !isValidChileanRut(formState.rut ?? '')
 
-  useEffect(() => {
-    const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape' && !isSaving) {
-        onClose()
-      }
-    }
-    window.addEventListener('keydown', handleKeyDown)
-    return () => window.removeEventListener('keydown', handleKeyDown)
-  }, [isSaving, onClose])
+  const requestClose = async () => {
+    if (isSaving) return
+    const changed = Object.values(formState).some(value => typeof value === 'string' && value.trim() !== '')
+    if (changed && !await confirmDraftDiscard()) return
+    onClose()
+  }
 
   const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault()
     setErrorMessage('')
 
     if (formState.rut?.trim() && !isValidChileanRut(formState.rut)) {
-      setErrorMessage('Ingresa un RUT chileno válido con su dígito verificador.')
+      setErrorMessage('Ingresa un RUT chileno valido con su digito verificador.')
       return
     }
 
@@ -67,25 +68,16 @@ export default function QuickCustomerForm({
   }
 
   return (
-    <div
-      className="modal-overlay modal-overlay-nested"
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby="quick-customer-title"
-      onClick={() => !isSaving && onClose()}
+    <OrderDialog
+      title="Nuevo cliente"
+      description="Se creara y quedara seleccionado en la orden."
+      nested
+      saving={isSaving}
+      returnFocus={returnFocus}
+      onClose={() => { void requestClose() }}
     >
-      <div className="modal" onClick={(event) => event.stopPropagation()}>
-        <div className="modal-header">
-          <div>
-            <h2 id="quick-customer-title">Nuevo cliente</h2>
-            <p>Se creará y quedará seleccionado en la orden.</p>
-          </div>
-          <button className="btn btn-ghost" type="button" onClick={onClose} disabled={isSaving}>
-            Cerrar
-          </button>
-        </div>
-
-        <form className="form-grid" onSubmit={handleSubmit}>
+      <form className="modal-form-wrapper" onSubmit={handleSubmit}>
+        <div className="modal-scroll-area form-grid">
           <label className="field">
             <span>Nombre completo</span>
             <input
@@ -99,11 +91,11 @@ export default function QuickCustomerForm({
                 setFormState((previous) => ({ ...previous, name: event.target.value }))
               }
               required
-              autoFocus
+              data-order-initial-focus
             />
           </label>
           <label className="field">
-            <span>RUT (opcional)</span>
+            <span>RUT</span>
             <input
               type="text"
               value={formState.rut ?? ''}
@@ -120,11 +112,11 @@ export default function QuickCustomerForm({
               aria-invalid={rutIsInvalid}
             />
             {rutIsInvalid && (
-              <small className="field-error">El RUT y su dígito verificador no son válidos.</small>
+              <small className="field-error">El RUT y su digito verificador no son validos.</small>
             )}
           </label>
           <label className="field">
-            <span>Email (opcional)</span>
+            <span>Email</span>
             <input
               type="email"
               value={formState.email ?? ''}
@@ -134,7 +126,7 @@ export default function QuickCustomerForm({
             />
           </label>
           <label className="field">
-            <span>Teléfono (opcional)</span>
+            <span>Telefono</span>
             <input
               type="tel"
               value={formState.phone ?? ''}
@@ -144,7 +136,7 @@ export default function QuickCustomerForm({
             />
           </label>
           <label className="field field-full">
-            <span>Dirección (opcional)</span>
+            <span>Direccion</span>
             <input
               type="text"
               value={formState.address ?? ''}
@@ -154,19 +146,19 @@ export default function QuickCustomerForm({
             />
           </label>
 
-          {errorMessage && <p className="api-error field-full">{errorMessage}</p>}
-
-          <div className="form-actions field-full">
-            <button className="btn btn-primary" type="submit" disabled={isSaving}>
-              {isSaving && <span className="btn-spinner" aria-hidden="true" />}
-              {isSaving ? 'Creando...' : 'Crear y seleccionar'}
-            </button>
-            <button className="btn btn-ghost" type="button" onClick={onClose} disabled={isSaving}>
-              Cancelar
-            </button>
-          </div>
-        </form>
-      </div>
-    </div>
+          {errorMessage && <p className="api-error field-full" role="alert">{errorMessage}</p>}
+        </div>
+        <div className="form-actions modal-footer-actions">
+          <small>* Campo obligatorio</small>
+          <button className="btn btn-ghost" type="button" onClick={() => { void requestClose() }} disabled={isSaving}>
+            Cancelar
+          </button>
+          <button className="btn btn-primary" type="submit" disabled={isSaving}>
+            {isSaving && <span className="btn-spinner" aria-hidden="true" />}
+            {isSaving ? 'Creando...' : 'Crear y seleccionar'}
+          </button>
+        </div>
+      </form>
+    </OrderDialog>
   )
 }

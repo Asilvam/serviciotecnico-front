@@ -1,5 +1,5 @@
 import SearchSelect from './SearchSelect.tsx'
-import Swal from 'sweetalert2'
+import Swal from '../ui/alerts.ts'
 import { useEffect, useState } from 'react'
 import { deviceCatalogApi } from '../api/deviceCatalogApi.ts'
 import type {
@@ -15,80 +15,58 @@ type Values = {
   deviceModelId?: string | null
 }
 type Props = Values & {
-  deviceType: string
+  catalogEnabled: boolean
   disabled: boolean
   onChange: (values: Values) => void
 }
 
-function useOptions(
-  kind: 'brand' | 'model',
-  brandId: string,
-  q: string,
-  enabled: boolean,
-  revision: number,
-) {
-  const [state, setState] = useState<{
+function useOptions(kind: 'brand' | 'model', brandId: string, enabled: boolean) {
+  const [retryRequest, setRetryRequest] = useState({ brandId, attempt: 0 })
+  const attempt = retryRequest.brandId === brandId ? retryRequest.attempt : 0
+  const [result, setResult] = useState<{
+    key: string
     items: (CatalogBrand | CatalogModel)[]
-    cursor: string | null
-    loading: boolean
     error: string
-  }>({ items: [], cursor: null, loading: true, error: '' })
+  }>()
+  const key = `${brandId}:${attempt}`
+
   useEffect(() => {
     if (!enabled) return
-    const abort = new AbortController()
-    const timer = window.setTimeout(() => {
-      setState({ items: [], cursor: null, loading: true, error: '' })
-      const request =
-        kind === 'brand'
-          ? deviceCatalogApi.brands(q, undefined, abort.signal)
-          : deviceCatalogApi.models(brandId, q, undefined, abort.signal)
-      void request
-        .then((data: CatalogPage<CatalogBrand | CatalogModel>) => {
-          if (!abort.signal.aborted)
-            setState({
-              items: data.items,
-              cursor: data.nextCursor,
-              loading: false,
-              error: '',
-            })
-        })
-        .catch((error: unknown) => {
-          if (!abort.signal.aborted)
-            setState({
-              items: [],
-              cursor: null,
-              loading: false,
-              error:
-                error instanceof Error
-                  ? error.message
-                  : 'No se pudo cargar el catálogo.',
-            })
-        })
-    }, 250)
-    return () => {
-      window.clearTimeout(timer)
-      abort.abort()
-    }
-  }, [kind, brandId, q, enabled, revision])
-  return state
+
+    const request = new AbortController()
+    const query = kind === 'brand'
+      ? deviceCatalogApi.brands('', undefined, request.signal, attempt > 0)
+      : deviceCatalogApi.models(brandId, '', undefined, request.signal, attempt > 0)
+
+    void query.then((data: CatalogPage<CatalogBrand | CatalogModel>) => {
+      if (!request.signal.aborted) setResult({ key, items: data.items, error: '' })
+    }).catch(() => {
+      if (!request.signal.aborted) {
+        const error = kind === 'brand' ? 'No se pudieron cargar las marcas.' : 'No se pudieron cargar los modelos.'
+        setResult({ key, items: [], error })
+      }
+    })
+
+    return () => request.abort()
+  }, [kind, brandId, enabled, key, attempt])
+
+  const current = result?.key === key ? result : undefined
+  return {
+    items: current?.items ?? [],
+    error: current?.error ?? '',
+    loading: enabled && !current,
+    retry: () => setRetryRequest({ brandId, attempt: attempt + 1 }),
+  }
 }
 
 export default function DeviceSelector(props: Props) {
   const [mode, setMode] = useState<'catalog' | 'manual'>(
     props.deviceBrandId || !props.deviceBrand ? 'catalog' : 'manual',
   )
-  const [revision, setRevision] = useState(0)
-  const phone = props.deviceType.trim().toUpperCase() === 'CELULAR'
-  const catalogMode = phone && mode === 'catalog' && !props.disabled
+  const catalogMode = props.catalogEnabled && mode === 'catalog' && !props.disabled
   const brandId = props.deviceBrandId ?? ''
-  const brands = useOptions('brand', '', '', catalogMode, revision)
-  const models = useOptions(
-    'model',
-    brandId,
-    '',
-    catalogMode && Boolean(brandId),
-    revision,
-  )
+  const brands = useOptions('brand', '', catalogMode)
+  const models = useOptions('model', brandId, catalogMode && Boolean(brandId))
   const manual = () => {
     setMode('manual')
     props.onChange({
@@ -133,7 +111,7 @@ export default function DeviceSelector(props: Props) {
             }
           />
         </label>
-        {phone && !props.disabled && (
+        {props.catalogEnabled && !props.disabled && (
           <div className="field-full device-selector-actions">
             <button
               type="button"
@@ -142,7 +120,7 @@ export default function DeviceSelector(props: Props) {
                 setMode('catalog')
               }}
             >
-              Buscar en catálogo
+              Buscar en catalogo
             </button>
           </div>
         )}
@@ -159,6 +137,7 @@ export default function DeviceSelector(props: Props) {
         options={brands.items}
         required
         loading={brands.loading}
+        loadingLabel="Cargando marcas…"
         error={brands.error}
         onSelect={async (brand) => {
           if (!brand || brand.id === brandId) return
@@ -166,7 +145,7 @@ export default function DeviceSelector(props: Props) {
             const result = await Swal.fire({
               icon: 'question',
               title: 'Cambiar marca',
-              text: 'Se quitará el modelo anterior.',
+              text: 'Se quitara el modelo anterior.',
               showCancelButton: true,
               confirmButtonText: 'Cambiar',
               cancelButtonText: 'Cancelar',
@@ -192,6 +171,7 @@ export default function DeviceSelector(props: Props) {
         selectedName={props.deviceModel ?? ''}
         disabled={!brandId}
         loading={models.loading}
+        loadingLabel="Cargando modelos…"
         error={models.error}
         options={models.items
           .filter(
@@ -221,13 +201,18 @@ export default function DeviceSelector(props: Props) {
         <button type="button" className="device-selector-link" onClick={manual}>
           ¿No encuentras el equipo? Ingresar manualmente
         </button>
-        {(brands.error || models.error) && (
+        {!!brands.error && (
           <button
             type="button"
             className="btn btn-secondary btn-small"
-            onClick={() => setRevision((r) => r + 1)}
+            onClick={brands.retry}
           >
-            Reintentar catálogo
+            Reintentar marcas
+          </button>
+        )}
+        {!!models.error && (
+          <button type="button" className="btn btn-secondary btn-small" onClick={models.retry}>
+            Reintentar modelos
           </button>
         )}
       </div>

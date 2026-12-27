@@ -32,6 +32,7 @@ function extractToken(response: LoginApiResponse): string | null {
 export async function loginRequest(payload: LoginPayload): Promise<string> {
   const body = await apiClient.post<LoginApiResponse>('/auth/login', payload, {
     requiresAuth: false,
+    loading: 'silent',
   })
 
   const token = extractToken(body)
@@ -48,6 +49,7 @@ export async function getProfileRequest(token: string): Promise<ProfileResponse>
       Authorization: `Bearer ${token}`,
     },
     requiresAuth: false,
+    loading: 'silent',
     bypassCache: true,
   })
 }

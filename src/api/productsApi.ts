@@ -6,10 +6,10 @@ export const productsApi = {
     return apiClient.get<Product[]>('/products', options)
   },
   create(payload: ProductPayload) {
-    return apiClient.post<Product>('/products', payload)
+    return apiClient.post<Product>('/products', payload, { loading: 'silent' })
   },
   update(id: string, payload: Partial<ProductPayload>) {
-    return apiClient.patch<Product>(`/products/${id}`, payload)
+    return apiClient.patch<Product>(`/products/${id}`, payload, { loading: 'silent' })
   },
   remove(id: string) {
     return apiClient.delete<void>(`/products/${id}`)

@@ -6,10 +6,10 @@ export const techniciansApi = {
     return apiClient.get<Technician[]>('/technicians', options)
   },
   create(payload: TechnicianPayload) {
-    return apiClient.post<Technician>('/technicians', payload)
+    return apiClient.post<Technician>('/technicians', payload, { loading: 'silent' })
   },
   update(id: string, payload: Partial<TechnicianPayload>) {
-    return apiClient.patch<Technician>(`/technicians/${id}`, payload)
+    return apiClient.patch<Technician>(`/technicians/${id}`, payload, { loading: 'silent' })
   },
   remove(id: string) {
     return apiClient.delete<void>(`/technicians/${id}`)

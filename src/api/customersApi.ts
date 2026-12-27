@@ -6,10 +6,10 @@ export const customersApi = {
     return apiClient.get<Customer[]>('/customers', options)
   },
   create(payload: CustomerPayload) {
-    return apiClient.post<Customer>('/customers', payload)
+    return apiClient.post<Customer>('/customers', payload, { loading: 'silent' })
   },
   update(id: string, payload: Partial<CustomerPayload>) {
-    return apiClient.patch<Customer>(`/customers/${id}`, payload)
+    return apiClient.patch<Customer>(`/customers/${id}`, payload, { loading: 'silent' })
   },
   remove(id: string) {
     return apiClient.delete<Customer>(`/customers/${id}`)

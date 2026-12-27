@@ -7,13 +7,13 @@ type Reading = { key: number; printer: PrinterStatus; agent: PrinterStatus }
 
 const agentLabels = {
   online: 'Conectado',
-  offline: 'Sin conexión',
+  offline: 'Sin conexion',
   unknown: 'Sin confirmar',
 }
 
 const printerLabels = {
-  online: 'En línea',
-  offline: 'Fuera de línea',
+  online: 'En linea',
+  offline: 'Fuera de linea',
   unknown: 'Sin confirmar',
 }
 
@@ -60,7 +60,7 @@ export default function PrinterStatusIndicator({ refreshKey }: { refreshKey: num
   }, [refreshKey])
 
   return (
-    <div className="printer-status-group" role="status" aria-label="Estado de impresión">
+    <div className="printer-status-group" role="status" aria-label="Estado de impresion">
       <span className={`printer-status printer-status--${agent}`}>
         <strong>Agente</strong>
         <span>{agentLabels[agent]}</span>

@@ -1,26 +1,26 @@
+import { useLocation, useNavigate } from 'react-router-dom'
+import { customDeviceTypeMaxLength, deviceTypeChoiceFor, normalizeDeviceType } from './service-orders/deviceTypes.ts'
+import SearchSelect from '../components/SearchSelect.tsx'
+import { withoutAccents } from '../ui/withoutAccents.ts'
 import PrinterStatusIndicator from '../components/PrinterStatusIndicator.tsx'
 import { createOrReuseCustomer } from './customers/createOrReuseCustomer.ts'
-import { paginate } from '../utils/pagination.ts'
-import { priorityLabels } from '../utils/orderPriorityLabels.ts'
 import { loadOrderResources } from '../api/orderResources.ts'
-import { startLoadingAlert } from '../ui/loadingAlert.ts'
+import { confirmCreatedOrder, executePrint, selectPrintProfile, showOrderProgress } from './service-orders/orderReceipt.tsx'
 import { createRoot, type Root } from 'react-dom/client'
-import SearchSelect from '../components/SearchSelect.tsx'
+import OrderItemFields, { type OrderItemFieldError } from './service-orders/OrderItemFields.tsx'
+import { maxOrderItemQuantity } from './service-orders/orderItemQuantity.ts'
 import { orderStatusLabels as statusLabels, orderStatusOptions, technicianStatusTransitions } from '../utils/orderStatusOptions.ts'
-import DeviceSelector from '../components/DeviceSelector.tsx'
 import ListLoadingState from '../components/ListLoadingState.tsx'
-import { useCallback, useEffect, useMemo, useRef, useState, type ComponentProps } from 'react'
-import Swal from 'sweetalert2'
-import AdminLayout from '../components/AdminLayout.tsx'
+import { useCallback, useEffect, useEffectEvent, useMemo, useRef, useState, type ComponentProps, type MouseEventHandler } from 'react'
+import Swal, { showOrderSuccess } from '../ui/alerts.ts'
 import ActionIcon from '../components/ActionIcon.tsx'
+import AdminLayout from '../components/AdminLayout.tsx'
 import { serviceOrdersApi } from '../api/serviceOrdersApi.ts'
 import type {
   CreateServiceOrderPayload,
-  PrinterProfile,
-  PrintJob,
-  PrintJobStatus,
   ServiceOrder,
-  ServiceOrderPriority,
+  ServiceOrderListFilters,
+  ServiceOrderListPage,
   ServiceOrderStatus,
   UpdateServiceOrderPayload,
 } from '../types/serviceOrders.ts'
@@ -31,173 +31,22 @@ import { buildDynamicOptions } from '../utils/dynamicOptions.ts'
 import { getSession } from '../auth/session.ts'
 import { hasCapability } from '../auth/capabilities.ts'
 import QuickCustomerForm from './service-orders/QuickCustomerForm.tsx'
+import OrderDialog from './service-orders/OrderDialog.tsx'
+import OrderForm, { type ServiceOrderFormState } from './service-orders/OrderForm.tsx'
+import OrdersTable from './service-orders/OrdersTable.tsx'
+import { confirmDraftDiscard } from './service-orders/confirmDraftDiscard.ts'
 import {
-  formatChileDate,
   todayInChile,
   toCalendarDateInput,
 } from '../utils/chileDateTime.ts'
 import { formatChileanRut } from '../utils/chileanRut.ts'
 
 
-const terminalPrintStatuses = new Set<PrintJobStatus>([
-  'sent_to_printer',
-  'sent_to_printer_with_warning',
-  'failed',
-  'unknown',
-])
-
-const wait = (milliseconds: number) =>
-  new Promise<void>((resolve) => window.setTimeout(resolve, milliseconds))
-
-async function waitForPrintJob(
-  jobId: string,
-): Promise<{ job: PrintJob; timedOut: boolean }> {
-  const deadline = Date.now() + 30000
-  let latestJob: PrintJob | undefined
-  while (Date.now() < deadline) {
-    latestJob = await serviceOrdersApi.getPrintJob(jobId)
-    if (terminalPrintStatuses.has(latestJob.status)) {
-      return { job: latestJob, timedOut: false }
-    }
-    await wait(750)
-  }
-  return {
-    job: latestJob ?? (await serviceOrdersApi.getPrintJob(jobId)),
-    timedOut: true,
-  }
-}
-
-async function selectPrintProfile(
-  orderNumber?: string,
-  orderCreated = false,
-  customerName?: string,
-  onOpen?: () => void,
-): Promise<PrinterProfile | undefined> {
-  const result = await Swal.fire({
-    html: `
-      <h2 id="print-dialog-title" class="print-dialog-title">${orderCreated ? 'Orden creada' : 'Imprimir orden'}</h2>
-      <div id="print-dialog-order" class="print-dialog-order">
-        <div>${orderNumber ? `N° de orden: <strong>${escapeHtml(orderNumber)}</strong>` : 'Elige una opción'}</div>
-        ${customerName ? `<div>${escapeHtml(customerName)}</div>` : ''}
-      </div>
-    `,
-    willOpen: (popup) => {
-      popup.setAttribute('aria-labelledby', 'print-dialog-title')
-      popup.setAttribute('aria-describedby', 'print-dialog-order')
-    },
-    didOpen: onOpen,
-    customClass: {
-      popup: 'print-options-popup',
-      input: 'print-options-list',
-    },
-    input: 'radio',
-    inputOptions: {
-      thermal_escpos: 'Ticket térmico · 80 mm',
-      system_pdf: 'Resumen · Carta',
-    },
-    inputValue: 'thermal_escpos',
-    inputValidator: (value) =>
-      value ? undefined : 'Selecciona una opción para continuar.',
-    showCancelButton: true,
-    confirmButtonText: 'Imprimir',
-    cancelButtonText: 'Ahora no',
-    confirmButtonColor: '#2c5f7c',
-    cancelButtonColor: '#7f8c8d',
-  })
-
-  if (
-    !result.isConfirmed ||
-    (result.value !== 'thermal_escpos' && result.value !== 'system_pdf')
-  ) {
-    return undefined
-  }
-  return result.value
-}
-
-async function executePrint(
-  orderId: string,
-  printerProfile: PrinterProfile,
-): Promise<void> {
-  try {
-    const dispatch = await serviceOrdersApi.print(orderId, printerProfile)
-    const documentName =
-      dispatch.printerProfile === 'system_pdf' ? 'resumen de la orden' : 'ticket térmico'
-    void Swal.fire({
-      title: `Imprimiendo ${documentName}`,
-      text: `Trabajo ${dispatch.jobId.slice(0, 8)} en cola.`,
-      allowEscapeKey: false,
-      allowOutsideClick: false,
-      didOpen: () => Swal.showLoading(),
-    })
-
-    const result = await waitForPrintJob(dispatch.jobId)
-    const { job } = result
-    Swal.close()
-
-    if (result.timedOut) {
-      await Swal.fire({
-        icon: 'info',
-        title: 'La impresion sigue en proceso',
-        text: `El trabajo ${job.jobId.slice(0, 8)} permanece ${job.status === 'printing' ? 'en la impresora' : 'en cola'}. No lo reenvies sin verificar primero el documento físico.`,
-        confirmButtonText: 'Entendido',
-        confirmButtonColor: '#2c5f7c',
-      })
-      return
-    }
-
-    if (job.status === 'failed') {
-      throw new Error(job.errorMessage || 'La impresora no pudo completar el trabajo.')
-    }
-
-    if (job.status === 'unknown') {
-      await Swal.fire({
-        icon: 'warning',
-        title: 'Resultado de impresion incierto',
-        text: `${job.errorMessage || 'La conexion se interrumpio durante el envio.'} Revisa la impresora antes de volver a imprimir.`,
-        confirmButtonText: 'Entendido',
-        confirmButtonColor: '#e67e22',
-      })
-      return
-    }
-
-    await Swal.fire({
-      toast: true,
-      position: 'top-end',
-      icon: job.status === 'sent_to_printer_with_warning' ? 'warning' : 'success',
-      title:
-        job.status === 'sent_to_printer_with_warning'
-          ? `${job.printerProfile === 'system_pdf' ? 'Resumen' : 'Ticket'} procesado con observaciones. Revisa la cola de impresión.`
-          : `${job.printerProfile === 'system_pdf' ? 'Resumen enviado a la cola de impresión' : 'Ticket procesado por la cola de Windows'}.`,
-      text: job.warnings?.join(' '),
-      showConfirmButton: false,
-      timer: 3500,
-    })
-  } catch (printError) {
-    Swal.close()
-    const message =
-      printError instanceof Error
-        ? printError.message
-        : 'No fue posible imprimir la orden.'
-    await Swal.fire({
-      icon: 'error',
-      title: 'Error de impresion',
-      text: message,
-      confirmButtonColor: '#2c5f7c',
-    })
-  }
-}
-
-type ServiceOrderFormState = CreateServiceOrderPayload & {
-  status?: ServiceOrderStatus
-  diagnosis?: string
-  workDone?: string
-  laborCost?: number
-}
-
 const emptyOrder: ServiceOrderFormState = {
   customerId: '',
   technicianId: '',
   deviceType: 'CELULAR',
+  deviceTypeChoice: 'CELULAR',
   deviceBrand: '',
   deviceModel: '',
   serialNumber: '',
@@ -212,14 +61,6 @@ const emptyOrder: ServiceOrderFormState = {
 }
 
 const trimText = (value?: string | null): string => value?.trim() ?? ''
-
-const normalizeDeviceType = (value?: string | null): string =>
-  trimText(value)
-    .normalize('NFD')
-    .replace(/[\u0300-\u036f]/g, '')
-    .toUpperCase()
-
-const isValidDeviceType = (value: string): boolean => /^[A-Z0-9]+$/.test(value)
 
 const escapeHtml = (value: string): string =>
   value.replace(
@@ -239,32 +80,55 @@ const selectChangedFields = (
       .map((field) => [field, current[field]]),
   ) as UpdateServiceOrderPayload
 
-function ItemProductChoice({ options, onSelect }: { options: { id: string; name: string }[]; onSelect: (id: string) => void }) {
-  const [value, setValue] = useState('')
-  return <SearchSelect label="Producto" placeholder="Selecciona un producto" value={value} options={options} searchable allowClear={false} onSelect={option => { setValue(option?.id ?? ''); onSelect(option?.id ?? '') }} />
-}
+const historyMonthFormatter = new Intl.DateTimeFormat('es-CL', {
+  month: 'long', year: 'numeric', timeZone: 'UTC',
+})
+
+const historyMonthLabel = (month: string) =>
+  withoutAccents(historyMonthFormatter.format(new Date(`${month}-01T00:00:00Z`)))
 
 export default function ServiceOrdersPage() {
   const role = getSession()?.role
   const isAdmin = role === 'admin'
   const isReceptionist = role === 'receptionist'
   const isTechnician = role === 'technician'
+  const location = useLocation()
+  const navigate = useNavigate()
+  const createButton = useRef<HTMLButtonElement>(null)
   const canCreate = hasCapability(role, 'create_orders')
   const canCancel = hasCapability(role, 'cancel_orders')
-  const [orders, setOrders] = useState<ServiceOrder[]>([])
+  const [orderPage, setOrderPage] = useState<ServiceOrderListPage | null>(null)
   const [customers, setCustomers] = useState<Customer[]>([])
   const [products, setProducts] = useState<Product[]>([])
   const [technicians, setTechnicians] = useState<Technician[]>([])
   const [status, setStatus] = useState<'idle' | 'loading' | 'error'>('loading')
-  const [errorMessage, setErrorMessage] = useState('')
+  const creating = useRef(false)
+  const [recentId, setRecentId] = useState('')
+  const hasOrderPage = Boolean(orderPage)
+  useEffect(() => {
+    if (!recentId || !hasOrderPage) return
+    const timer = window.setTimeout(() => setRecentId(''), 5000)
+    return () => window.clearTimeout(timer)
+  }, [recentId, hasOrderPage])
+
+  const [reloadAttempt, setReloadAttempt] = useState(0)
+  const [view, setView] = useState<ServiceOrderListFilters['view']>('work')
+  const [historyMonth, setHistoryMonth] = useState('')
   const [query, setQuery] = useState('')
+  const lastReload = useRef(0)
+  const isHistory = view === 'history'
   const [requestedPage, setRequestedPage] = useState(1)
   const [printerRefreshKey, setPrinterRefreshKey] = useState(0)
   const [statusFilter, setStatusFilter] = useState<ServiceOrderStatus | 'all'>('all')
   const [statusChangingId, setStatusChangingId] = useState<string | null>(null)
+  const [statusSavingId, setStatusSavingId] = useState<string | null>(null)
+  const statusChangeInProgress = useRef(false)
   const [panelOpen, setPanelOpen] = useState(false)
   const [quickCustomerOpen, setQuickCustomerOpen] = useState(false)
   const [formState, setFormState] = useState<ServiceOrderFormState>(emptyOrder)
+  const initialDraft = useRef<ServiceOrderFormState>(emptyOrder)
+  const [orderOpener, setOrderOpener] = useState<HTMLElement | null>(null)
+  const [customerOpener, setCustomerOpener] = useState<HTMLElement | null>(null)
   const [deviceTypeError, setDeviceTypeError] = useState('')
   const [selectedOrder, setSelectedOrder] = useState<ServiceOrder | null>(null)
   const isEditing = Boolean(selectedOrder)
@@ -282,8 +146,6 @@ export default function ServiceOrdersPage() {
   const singleTechnicianId = activeTechnicians.length === 1 ? activeTechnicians[0].id ?? activeTechnicians[0]._id ?? '' : ''
   const effectiveTechnicianId = formState.technicianId || (canEditManagement ? singleTechnicianId : '')
   const today = todayInChile()
-  const originalDeliveryDate = toCalendarDateInput(selectedOrder?.estimatedDelivery)
-  const keepingHistoricalDate = Boolean(selectedOrder && originalDeliveryDate && originalDeliveryDate < today && formState.estimatedDelivery === originalDeliveryDate)
   const canEditTechnical =
     isEditing && (isAdmin || (isTechnician && !['completed', 'delivered', 'cancelled'].includes(selectedStatus)))
   const canEditLaborCost = isEditing && isAdmin
@@ -335,24 +197,12 @@ export default function ServiceOrdersPage() {
   }, [products])
 
   const resolveCustomerName = useCallback(
-    (customerId?: string, customerName?: string) => {
-      if (customerId) {
-        return customersById[customerId]?.name || customerName || `Cliente desconocido (ID: ${customerId})`
-      }
-      return customerName || 'Cliente no disponible'
-    },
+    (customerId?: string, customerName?: string) =>
+      (customerId ? customersById[customerId]?.name?.trim() : undefined) ||
+      customerName?.trim() ||
+      'Cliente no disponible',
     [customersById],
   )
-
-  const resolveTechnicianName = useCallback(
-    (technicianId?: string | null, technicianName?: string) =>
-      technicianId
-        ? techniciansById[technicianId]?.name || technicianName || `Tecnico desconocido (ID: ${technicianId})`
-        : 'Sin asignar',
-    [techniciansById],
-  )
-
-  const formatCurrency = (value: number) => `$${value.toLocaleString('es-CL')}`
 
   const addItemRow = async () => {
     if (products.length === 0) {
@@ -360,28 +210,48 @@ export default function ServiceOrdersPage() {
         icon: 'info',
         title: 'Sin productos',
         text: 'No hay productos disponibles para agregar.',
-        confirmButtonColor: '#2c5f7c',
       })
       return
     }
 
-    const options = products.map(product => ({ id: resolveProductId(product), name: product.name }))
+    const originalQuantities = new Map(selectedOrder?.items?.map(item => [item.productId, item.quantity ?? 1]))
+    const options = products.map(product => {
+      const id = resolveProductId(product)
+      const available = (product.stock ?? 0) + (originalQuantities.get(id) ?? 0)
+      const maxQuantity = product.type === 'service'
+        ? maxOrderItemQuantity
+        : Math.max(0, Math.min(maxOrderItemQuantity, Math.floor(available)))
+      return { id, name: product.name, maxQuantity }
+    })
     let selectedProductId = ''
+    let quantityValue = '1'
     let productRoot: Root | undefined
+    let fieldError: OrderItemFieldError | undefined
+
+    const renderFields = () => {
+      productRoot?.render(
+        <OrderItemFields options={options} error={fieldError} onChange={(productId, quantity) => {
+          selectedProductId = productId
+          quantityValue = quantity
+          if (fieldError) {
+            fieldError = undefined
+            renderFields()
+          }
+        }} />,
+      )
+    }
+
+    const reportError = (field: OrderItemFieldError['field'], message: string) => {
+      fieldError = { field, message }
+      renderFields()
+      const selector = field === 'product' ? '.search-select-trigger' : '#order-item-quantity'
+      Swal.getPopup()?.querySelector<HTMLElement>(selector)?.focus()
+      return false
+    }
 
     const result = await Swal.fire({
       title: 'Agregar item',
-      html: `
-        <div class="swal-form-grid">
-          <div id="item-product-root" class="swal-form-field full"></div>
-          <div class="swal-form-row">
-            <label class="swal-form-field">
-              <span>Cantidad</span>
-              <input id="item-qty" class="swal2-input" type="number" min="1" value="1">
-            </label>
-          </div>
-        </div>
-      `,
+      html: '<div id="item-product-root"></div>',
       customClass: {
         popup: 'swal-form-popup service-order-item-popup',
         title: 'swal-form-title',
@@ -391,35 +261,37 @@ export default function ServiceOrdersPage() {
       },
       focusConfirm: false,
       showCancelButton: true,
+      reverseButtons: true,
       confirmButtonText: 'Agregar',
       cancelButtonText: 'Cancelar',
       didOpen: () => {
         const host = document.getElementById('item-product-root')
         if (host) {
           productRoot = createRoot(host)
-          productRoot.render(<ItemProductChoice options={options} onSelect={id => { selectedProductId = id }} />)
+          renderFields()
         }
       },
       didDestroy: () => { productRoot?.unmount() },
       preConfirm: () => {
-        const qtyInput = document.getElementById('item-qty') as HTMLInputElement | null
-
         const productId = selectedProductId
-        const quantity = Number(qtyInput?.value ?? '1')
-
-        if (!productId) {
-          Swal.showValidationMessage('Selecciona un producto.')
-          return null
-        }
-        if (!Number.isFinite(quantity) || quantity < 1) {
-          Swal.showValidationMessage('La cantidad debe ser al menos 1.')
-          return null
-        }
-
         const product = productsById[productId]
-        if (!product) {
-          Swal.showValidationMessage('Producto no valido.')
-          return null
+        const option = options.find(item => item.id === productId)
+        if (!product || !option) {
+          return reportError('product', 'Selecciona un producto.')
+        }
+        if ((formState.items ?? []).some(item => item.productId === productId)) {
+          return reportError('product', 'Este producto ya fue agregado.')
+        }
+
+        const quantity = Number(quantityValue)
+        if (option.maxQuantity === 0) {
+          return reportError('quantity', 'El producto no tiene stock disponible.')
+        }
+        if (!Number.isInteger(quantity) || quantity < 1 || quantity > option.maxQuantity) {
+          const message = quantityValue === ''
+            ? 'Ingresa una cantidad.'
+            : `Ingresa un entero entre 1 y ${option.maxQuantity}.`
+          return reportError('quantity', message)
         }
 
         return {
@@ -435,17 +307,6 @@ export default function ServiceOrdersPage() {
       return
     }
 
-    const exists = (formState.items ?? []).some((item) => item.productId === result.value.productId)
-    if (exists) {
-      void Swal.fire({
-        icon: 'info',
-        title: 'Item duplicado',
-        text: 'Este producto ya fue agregado.',
-        confirmButtonColor: '#2c5f7c',
-      })
-      return
-    }
-
     setFormState((prev) => ({
       ...prev,
       items: [...(prev.items ?? []), result.value],
@@ -458,10 +319,10 @@ export default function ServiceOrdersPage() {
       title: 'Eliminar item',
       text: 'Esta accion eliminara el item de la orden.',
       showCancelButton: true,
+      focusCancel: true,
       confirmButtonText: 'Si, eliminar',
       cancelButtonText: 'Cancelar',
-      confirmButtonColor: '#e67e22',
-      cancelButtonColor: '#7f8c8d',
+      confirmButtonColor: 'var(--text-error)',
     })
 
     if (!result.isConfirmed) {
@@ -478,7 +339,7 @@ export default function ServiceOrdersPage() {
     return (items ?? []).filter((item) =>
       item.productId &&
       item.productName &&
-      item.unitPrice > 0 &&
+      item.unitPrice >= 0 &&
       (item.quantity ?? 1) >= 1,
     )
   }
@@ -490,7 +351,9 @@ export default function ServiceOrdersPage() {
 
       if (isAdmin || (isReceptionist && orderStatus === 'pending')) {
         payload.customerId = trimText(state.customerId)
-        payload.deviceType = normalizeDeviceType(state.deviceType)
+        payload.deviceType = state.deviceType === (order.deviceType ?? '')
+          ? state.deviceType
+          : normalizeDeviceType(state.deviceType)
         payload.deviceBrand = trimText(state.deviceBrand)
         payload.deviceBrandId = state.deviceBrandId ?? null
         payload.deviceModelId = state.deviceModelId ?? null
@@ -515,6 +378,7 @@ export default function ServiceOrdersPage() {
       }
 
       if (isAdmin) {
+        payload.finalServiceAmount = state.finalServiceAmount ?? null
         payload.laborCost =
           state.laborCost !== undefined && !Number.isNaN(state.laborCost)
             ? Number(state.laborCost)
@@ -538,6 +402,7 @@ export default function ServiceOrdersPage() {
       customerId: selectedOrder.customerId ?? '',
       technicianId: selectedOrder.technicianId ?? undefined,
       deviceType: selectedOrder.deviceType ?? '',
+      deviceTypeChoice: deviceTypeChoiceFor(selectedOrder.deviceType ?? ''),
       deviceBrand: selectedOrder.deviceBrand ?? '',
       deviceBrandId: selectedOrder.deviceBrandId ?? null,
       deviceModelId: selectedOrder.deviceModelId ?? null,
@@ -548,6 +413,7 @@ export default function ServiceOrdersPage() {
       workDone: selectedOrder.workDone ?? undefined,
       status: selectedOrder.status ?? 'pending',
       priority: selectedOrder.priority ?? 'medium',
+      finalServiceAmount: selectedOrder.finalServiceAmount,
       laborCost: selectedOrder.laborCost ?? undefined,
       estimatedDelivery: toCalendarDateInput(selectedOrder.estimatedDelivery) || undefined,
       items: sanitizeItems(selectedOrder.items),
@@ -574,11 +440,14 @@ export default function ServiceOrdersPage() {
             ? `${customer.name} · ${formatChileanRut(customer.rut)}`
             : customer.name,
         unknownLabel: (id) =>
-          selectedOrder?.customerId === id && selectedOrder.customerName
-            ? selectedOrder.customerName
-            : `Cliente desconocido (ID: ${id})`,
-      }).sort((a, b) => a.label.localeCompare(b.label, 'es', { sensitivity: 'base', numeric: true })),
-    [customers, formState.customerId, selectedOrder],
+          resolveCustomerName(id, selectedOrder?.customerId === id ? selectedOrder.customerName : undefined),
+      }).sort((a, b) => a.label.localeCompare(b.label, 'es', { sensitivity: 'base', numeric: true }))
+        .map(({ id, label }) => ({
+          id,
+          name: label,
+          searchText: `${label} ${(customersById[id]?.rut ?? '').replace(/[^0-9kK]/g, '')}`,
+        })),
+    [customers, customersById, formState.customerId, resolveCustomerName, selectedOrder],
   )
 
   const technicianOptions = useMemo(
@@ -597,115 +466,108 @@ export default function ServiceOrdersPage() {
             ? selectedOrder.technicianName
             : `Tecnico desconocido (ID: ${id})`
         },
-      }),
+      }).map(({ id, label }) => ({ id, name: label })),
     [technicians, techniciansById, formState.technicianId, selectedOrder],
   )
 
-  const deviceTypeSuggestions = useMemo(() => {
-    const normalizedTypes = orders
-      .map((order) => normalizeDeviceType(order.deviceType ?? ''))
-      .filter((deviceType) => isValidDeviceType(deviceType))
 
-    return Array.from(new Set(normalizedTypes)).sort((a, b) =>
-      a.localeCompare(b, 'es'),
-    )
-  }, [orders])
+  const filters = useMemo<ServiceOrderListFilters>(() => ({
+    view,
+    search: query.trim() || undefined,
+    status: statusFilter === 'all' ? undefined : statusFilter,
+    month: isHistory && historyMonth ? historyMonth : undefined,
+  }), [view, query, statusFilter, isHistory, historyMonth])
 
-  const filteredOrders = useMemo(() => {
-    const normalized = query.trim().toLowerCase()
-    const matchingStatus = orders.filter(order => statusFilter === 'all' || (order.status ?? 'pending') === statusFilter)
-    if (!normalized) {
-      return matchingStatus
-    }
-    return matchingStatus.filter((order) => {
-      const statusLabel = statusLabels[order.status ?? 'pending'].toLowerCase()
-      const priorityLabel = priorityLabels[order.priority ?? 'medium'].toLowerCase()
-      const customerName = resolveCustomerName(order.customerId, order.customerName).toLowerCase()
-      const customerRut = customersById[order.customerId]?.rut?.toLowerCase() ?? ''
-      const technicianName = resolveTechnicianName(order.technicianId, order.technicianName).toLowerCase()
-      return (
-        (order.orderNumber ?? '').toLowerCase().includes(normalized) ||
-        order.customerId.toLowerCase().includes(normalized) ||
-        customerName.includes(normalized) ||
-        customerRut.includes(normalized) ||
-        order.deviceType.toLowerCase().includes(normalized) ||
-        order.deviceBrand.toLowerCase().includes(normalized) ||
-        technicianName.includes(normalized) ||
-        statusLabel.includes(normalized) ||
-          priorityLabel.includes(normalized)
-      )
+  const total = orderPage?.total ?? 0
+  const hasFilters = Boolean(filters.search || filters.status || filters.month)
+  const changeFilters = (update: () => void) => {
+    setStatus('loading')
+    setRequestedPage(1)
+    update()
+  }
+
+  const changeView = (next: ServiceOrderListFilters['view'], reset = false) => {
+    if (next === view && !reset) return
+    changeFilters(() => {
+      setView(next)
+      setQuery('')
+      setStatusFilter('all')
+      setHistoryMonth('')
+      setOrderPage(null)
     })
-  }, [orders, query, statusFilter, customersById, resolveCustomerName, resolveTechnicianName])
-
-  const pagination = paginate(filteredOrders, requestedPage)
-
-  const itemsTotal = useMemo(() => {
-    return (formState.items ?? []).reduce((sum, item) => {
-      const quantity = item.quantity ?? 1
-      return sum + item.unitPrice * quantity
-    }, 0)
-  }, [formState.items])
+  }
 
   const [exporting, setExporting] = useState(false)
   const exportInProgress = useRef(false)
   const mounted = useRef(true)
   useEffect(() => { mounted.current = true; return () => { mounted.current = false } }, [])
   const exportOrders = async () => {
-    if (status !== 'idle' || !filteredOrders.length || exportInProgress.current) return
+    if (status !== 'idle' || !total || exportInProgress.current) return
     exportInProgress.current = true
     setExporting(true)
-    const finish = startLoadingAlert('Preparando Excel…')
     try {
-      const { createServiceOrdersExcel, downloadServiceOrdersExcel } = await import('../utils/serviceOrdersExcel.ts')
-      const file = await createServiceOrdersExcel(filteredOrders.map(order => ({ ...order,
-        customerName: customersById[order.customerId]?.name || order.customerName || 'Cliente no disponible',
+      const [{ createServiceOrdersExcel, downloadServiceOrdersExcel }, exportedOrders] = await Promise.all([
+        import('../utils/serviceOrdersExcel.ts'),
+        serviceOrdersApi.listForExport(filters),
+      ])
+      const file = await createServiceOrdersExcel(exportedOrders.map(order => ({ ...order,
+        customerName: resolveCustomerName(order.customerId, order.customerName),
         technicianName: (order.technicianId ? techniciansById[order.technicianId]?.name || order.technicianName : undefined) || 'Sin asignar',
-      })), { search: query, state: statusFilter === 'all' ? 'Todos los estados' : statusLabels[statusFilter] })
+      })), {
+        search: filters.search ?? '',
+        state: filters.status ? statusLabels[filters.status] : 'Todos los estados',
+        view: isHistory ? 'Historial' : 'Ordenes',
+        month: filters.month ? historyMonthLabel(filters.month) : undefined,
+      })
       if (mounted.current) downloadServiceOrdersExcel(file)
     } catch (error) {
-      finish()
-      if (mounted.current) await Swal.fire({ icon: 'error', title: 'No se pudo exportar', text: error instanceof Error ? error.message : 'Intenta nuevamente.', confirmButtonColor: '#2c5f7c' })
+      if (mounted.current) await Swal.fire({ icon: 'error', title: 'No se pudo exportar', text: error instanceof Error ? error.message : 'Intenta nuevamente.' })
     } finally {
-      finish()
       exportInProgress.current = false
       if (mounted.current) setExporting(false)
     }
   }
 
-  const loadOrders = useCallback((signal?: AbortSignal, bypassCache = false) => {
-    return loadOrderResources(isTechnician, signal, bypassCache).then(data => {
-      if (signal?.aborted) return
-      setOrders(data.orders)
-      setProducts(data.products)
-      setCustomers(data.customers)
-      setTechnicians(data.technicians)
-      setStatus('idle')
-    }, (error: unknown) => {
-      if (signal?.aborted) return
-      setErrorMessage(error instanceof Error ? error.message : 'No fue posible cargar las órdenes de servicio.')
-      setStatus('error')
-    })
-  }, [isTechnician])
-
   const refreshOrders = () => {
     setStatus('loading')
-    setErrorMessage('')
-    void loadOrders(undefined, true)
+    setReloadAttempt(attempt => attempt + 1)
   }
 
-  const openCreatePanel = () => {
-    setSelectedOrder(null)
-    setFormState({ ...emptyOrder, technicianId: singleTechnicianId, estimatedDelivery: todayInChile(), items: [] })
+  const openPanel = (draft: ServiceOrderFormState, order: ServiceOrder | null, opener: HTMLElement) => {
+    initialDraft.current = draft
+    setOrderOpener(opener)
+    setSelectedOrder(order)
+    setFormState(draft)
     setDeviceTypeError('')
     setPanelOpen(true)
   }
 
-  const openEditPanel = (order: ServiceOrder) => {
-    setSelectedOrder(order)
-    setFormState({
+  const createOrder = (opener: HTMLButtonElement) => {
+    openPanel({
+      ...emptyOrder,
+      technicianId: singleTechnicianId,
+      estimatedDelivery: todayInChile(),
+      items: [],
+    }, null, opener)
+  }
+
+  const openCreatePanel: MouseEventHandler<HTMLButtonElement> = event => createOrder(event.currentTarget)
+  const openFromDashboard = useEffectEvent(() => {
+    if (!panelOpen && createButton.current) createOrder(createButton.current)
+  })
+
+  useEffect(() => {
+    if (!location.state?.newOrder || status !== 'idle') return
+    if (canCreate && !isHistory) openFromDashboard()
+    navigate(location.pathname, { replace: true, state: null })
+  }, [location.state, location.pathname, status, canCreate, isHistory, navigate])
+
+  const openEditPanel = (order: ServiceOrder, opener: HTMLElement) => {
+    openPanel({
       customerId: order.customerId ?? '',
       technicianId: order.technicianId ?? '',
       deviceType: order.deviceType ?? '',
+      deviceTypeChoice: deviceTypeChoiceFor(order.deviceType ?? ''),
       deviceBrand: order.deviceBrand ?? '',
       deviceBrandId: order.deviceBrandId ?? null,
       deviceModelId: order.deviceModelId ?? null,
@@ -716,41 +578,38 @@ export default function ServiceOrdersPage() {
       priority: order.priority ?? 'medium',
       diagnosis: order.diagnosis ?? '',
       workDone: order.workDone ?? '',
+      finalServiceAmount: order.finalServiceAmount,
       laborCost: order.laborCost,
       estimatedDelivery: toCalendarDateInput(order.estimatedDelivery),
       items: order.items ?? [],
-    })
-    setDeviceTypeError('')
-    setPanelOpen(true)
+    }, order, opener)
   }
 
-  const closePanel = useCallback(() => {
+  const closePanel = () => {
     setQuickCustomerOpen(false)
     setPanelOpen(false)
     setSelectedOrder(null)
     setFormState(emptyOrder)
     setDeviceTypeError('')
-  }, [])
+  }
 
-  useEffect(() => {
-    if (!panelOpen) {
-      return
-    }
-    const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape' && !quickCustomerOpen) {
-        closePanel()
-      }
-    }
-    window.addEventListener('keydown', handleKeyDown)
-    return () => window.removeEventListener('keydown', handleKeyDown)
-  }, [panelOpen, quickCustomerOpen, closePanel])
+  const requestClosePanel = async () => {
+    if (isSaving) return
+    const initial = initialDraft.current
+    const fields = new Set([...Object.keys(initial), ...Object.keys(formState)] as Array<keyof ServiceOrderFormState>)
+    const changed = [...fields].some(field =>
+      JSON.stringify(initial[field] ?? '') !== JSON.stringify(formState[field] ?? ''),
+    )
+    if (!isReadOnly && changed && !await confirmDraftDiscard()) return
+    closePanel()
+  }
 
   const handleQuickCustomerCreate = async (payload: CustomerPayload) => {
     const result = await createOrReuseCustomer(payload, true)
     if (!result) return
     const customerId = resolveCustomerId(result.customer)
     if (!customerId) {
-      throw new Error('El cliente fue creado, pero la API no devolvió su identificador.')
+      throw new Error('El cliente fue creado, pero la API no devolvio su identificador.')
     }
 
     setCustomers(previous => [result.customer, ...previous.filter(customer => resolveCustomerId(customer) !== customerId)])
@@ -766,46 +625,61 @@ export default function ServiceOrdersPage() {
     })
   }
 
+  const confirmOrderStatus = async (order: ServiceOrder, destination: 'completed' | 'delivered') => {
+    const completing = destination === 'completed'
+    const verb = completing ? 'COMPLETADA' : 'ENTREGADA'
+    const orderLabel = order.orderNumber ? `la ${order.orderNumber}` : 'esta orden'
+    const result = await Swal.fire({
+      icon: 'warning',
+      title: `¿Marcar ${orderLabel} como ${verb.toLowerCase()}?`,
+      text: isTechnician && completing
+        ? 'Al completarla, el tecnico ya no podra modificar el diagnostico ni los repuestos.'
+        : completing
+          ? 'La orden quedara lista para registrar su entrega.'
+          : 'Confirma que el equipo ya fue entregado al cliente.',
+      showCancelButton: true,
+      confirmButtonText: `Marcar como ${verb.toLowerCase()}`,
+      cancelButtonText: 'Volver',
+      focusCancel: true,
+    })
+    return result.isConfirmed
+  }
+
   const handleSubmit: ComponentProps<'form'>['onSubmit'] = async (event) => {
     event.preventDefault()
+    if (isSaving || creating.current) return
     const normalizedDeviceType = normalizeDeviceType(formState.deviceType)
-    if (!isValidDeviceType(normalizedDeviceType)) {
-      setDeviceTypeError('Ingresa solo una palabra en categoria (sin espacios ni simbolos).')
-      void Swal.fire({
-        icon: 'warning',
-        title: 'Categoria invalida',
-        text: 'Ingresa solo una palabra para la categoria del equipo. Ejemplos: CELULAR, NOTEBOOK, MAC.',
-        confirmButtonColor: '#2c5f7c',
-      })
+    const typeChanged = !selectedOrder || formState.deviceType !== (selectedOrder.deviceType ?? '')
+    if (canEditIntake && typeChanged && (!normalizedDeviceType || normalizedDeviceType.length > customDeviceTypeMaxLength)) {
+      setDeviceTypeError(normalizedDeviceType
+        ? `Usa hasta ${customDeviceTypeMaxLength} caracteres.`
+        : 'Escribe el tipo de equipo.')
+      event.currentTarget.querySelector<HTMLInputElement>('#order-custom-device-type')?.focus()
       return
     }
 
     setDeviceTypeError('')
-    setFormState((prev) => ({ ...prev, deviceType: normalizedDeviceType }))
     setIsSaving(true)
 
+    let newOrder: ServiceOrder | undefined
     try {
         if (selectedOrder) {
           const newStatus = formState.status ?? 'pending'
           const oldStatus = selectedOrder.status ?? 'pending'
-          const isChangingToFinalState =
-            ['delivered', 'cancelled'].includes(newStatus) && newStatus !== oldStatus
-
-          if (isChangingToFinalState) {
-            const result = await Swal.fire({
-              icon: 'warning',
-              title: 'Confirmar cambio de estado',
-              text: `Estas a punto de cambiar el estado a "${statusLabels[newStatus]}". Una vez guardado, la orden no podra ser editada. ¿Deseas continuar?`,
-              showCancelButton: true,
-              confirmButtonText: 'Si, continuar',
-              cancelButtonText: 'Cancelar',
-              confirmButtonColor: '#2c5f7c',
-              cancelButtonColor: '#e67e22',
-            })
-
-            if (!result.isConfirmed) {
-              setIsSaving(false)
-              return
+          if (newStatus !== oldStatus) {
+            if (newStatus === 'completed' || newStatus === 'delivered') {
+              if (!await confirmOrderStatus(selectedOrder, newStatus)) return
+            }
+            if (newStatus === 'cancelled') {
+              const result = await Swal.fire({
+                icon: 'warning',
+                title: 'Confirmar cambio de estado',
+                text: `Estas a punto de cambiar el estado a "${statusLabels[newStatus]}". Una vez guardado, la orden no podra ser editada. ¿Deseas continuar?`,
+                showCancelButton: true,
+                confirmButtonText: 'Si, continuar',
+                cancelButtonText: 'Cancelar',
+              })
+              if (!result.isConfirmed) return
             }
           }
 
@@ -815,25 +689,15 @@ export default function ServiceOrdersPage() {
               icon: 'error',
               title: 'Operacion fallida',
               text: 'No fue posible identificar la orden seleccionada.',
-              confirmButtonColor: '#2c5f7c',
             })
             return
           }
 
         const currentPayload = normalizeUpdatePayload({ ...formState, technicianId: effectiveTechnicianId }, selectedOrder)
         const payload = selectChangedFields(currentPayload, initialUpdatePayload ?? {})
-        const updated = await serviceOrdersApi.update(orderId, payload)
-        setOrders((prev) =>
-          prev.map((item) =>
-            resolveOrderId(item) === orderId ? { ...item, ...updated } : item,
-          ),
-        )
-        await Swal.fire({
-          icon: 'success',
-          title: 'Orden actualizada',
-          text: 'Los datos fueron guardados correctamente.',
-          confirmButtonColor: '#2c5f7c',
-        })
+        await serviceOrdersApi.update(orderId, payload)
+        setReloadAttempt(attempt => attempt + 1)
+        showOrderSuccess('Orden actualizada', selectedOrder.orderNumber, 'Cambios guardados')
       } else {
         const payload: CreateServiceOrderPayload = {
           customerId: trimText(formState.customerId),
@@ -849,34 +713,38 @@ export default function ServiceOrdersPage() {
           estimatedDelivery: trimText(formState.estimatedDelivery) || undefined,
           ...(isAdmin ? { items: sanitizeItems(formState.items) } : {}),
         }
+        creating.current = true
+        showOrderProgress('Creando orden de servicio...')
         const created = await serviceOrdersApi.create(payload)
-        setOrders((prev) => [created.order, ...prev])
-        
-        const printerProfile = await selectPrintProfile(
-          created.order.orderNumber,
-          true,
-          resolveCustomerName(created.order.customerId, created.order.customerName),
-          refreshPrinterStatus,
-        )
-
-        if (printerProfile) {
-          const orderId = resolveOrderId(created.order)
-          if (orderId) {
-            await executePrint(orderId, printerProfile)
-          }
-        }
+        newOrder = created.order
+        changeView('work', true)
+        setReloadAttempt(attempt => attempt + 1)
       }
       closePanel()
     } catch (error) {
       const message = error instanceof Error ? error.message : 'No fue posible guardar la orden.'
       void Swal.fire({
         icon: 'error',
-        title: 'Operacion fallida',
+        title: selectedOrder ? 'Operacion fallida' : 'No se pudo crear la orden',
         text: message,
-        confirmButtonColor: '#2c5f7c',
       })
     } finally {
+      creating.current = false
       setIsSaving(false)
+    }
+
+    if (newOrder) {
+      const id = resolveOrderId(newOrder)
+      const print = await confirmCreatedOrder(
+        newOrder.orderNumber || 'Sin folio',
+        resolveCustomerName(newOrder.customerId, newOrder.customerName),
+        Boolean(id && hasCapability(role, 'print_orders')),
+      )
+      if (print) await handlePrint(newOrder)
+      if (mounted.current) {
+        setRecentId(id)
+        orderOpener?.focus({ preventScroll: true })
+      }
     }
   }
 
@@ -884,8 +752,7 @@ export default function ServiceOrdersPage() {
 
   const handlePrint = async (order: ServiceOrder) => {
     const printerProfile = await selectPrintProfile(
-      order.orderNumber,
-      false,
+      order.orderNumber || 'Sin folio',
       resolveCustomerName(order.customerId, order.customerName),
       refreshPrinterStatus,
     )
@@ -899,7 +766,6 @@ export default function ServiceOrdersPage() {
         icon: 'error',
         title: 'Operacion fallida',
         text: 'No fue posible identificar la orden.',
-        confirmButtonColor: '#2c5f7c',
       })
       return
     }
@@ -913,10 +779,10 @@ export default function ServiceOrdersPage() {
       title: 'Cancelar orden',
       text: `Se cancelara la orden ${order.orderNumber ?? ''} y se devolveran sus repuestos al stock.`,
       showCancelButton: true,
-      confirmButtonText: 'Si, cancelar',
-      cancelButtonText: 'Cancelar',
-      confirmButtonColor: '#e67e22',
-      cancelButtonColor: '#7f8c8d',
+      confirmButtonText: 'Si, cancelar orden',
+      cancelButtonText: 'Conservar orden',
+      confirmButtonColor: 'var(--text-error)',
+      focusCancel: true,
     })
 
     if (!result.isConfirmed) {
@@ -929,73 +795,51 @@ export default function ServiceOrdersPage() {
         icon: 'error',
         title: 'Operacion fallida',
         text: 'No fue posible identificar la orden.',
-        confirmButtonColor: '#2c5f7c',
       })
       return
     }
 
     try {
-      const cancelledOrder = await serviceOrdersApi.cancel(orderId)
-      setOrders((prev) =>
-        prev.map((item) =>
-          resolveOrderId(item) === orderId
-            ? { ...item, ...cancelledOrder }
-            : item,
-        ),
-      )
-      void Swal.fire({
-        icon: 'success',
-        title: 'Orden cancelada',
-        text: 'La orden fue cancelada y el stock asociado fue restaurado.',
-        confirmButtonColor: '#2c5f7c',
-      })
+      await serviceOrdersApi.cancel(orderId)
+      setReloadAttempt(attempt => attempt + 1)
+      showOrderSuccess('Orden cancelada', order.orderNumber, 'Stock asociado restaurado')
     } catch (error) {
       const message = error instanceof Error ? error.message : 'No fue posible cancelar la orden.'
       void Swal.fire({
         icon: 'error',
         title: 'Operacion fallida',
         text: message,
-        confirmButtonColor: '#2c5f7c',
       })
     }
   }
 
-  const handleStatusChange = async (order: ServiceOrder) => {
+  const handleStatusChange = async (order: ServiceOrder, destination: ServiceOrderStatus) => {
     const orderId = resolveOrderId(order)
     const current = order.status ?? 'pending'
-    const choices = orderStatusOptions(role, current).filter(value => value !== current)
-    if (!orderId || !choices.length || statusChangingId) return
+    if (!orderId || statusChangeInProgress.current || destination === current ||
+      !orderStatusOptions(role, current).includes(destination)) return
+
+    statusChangeInProgress.current = true
     setStatusChangingId(orderId)
     try {
-      const result = await Swal.fire<ServiceOrder>({
-        title: 'Cambiar estado de la OT',
-        html: `<strong>${escapeHtml(order.orderNumber || 'Orden de servicio')}</strong><br>Estado actual: ${statusLabels[current]}<br><small>Al completar o entregar la orden, se limitará su edición según tu rol.</small>`,
-        input: 'select',
-        inputOptions: Object.fromEntries(choices.map(value => [value, statusLabels[value]])),
-        inputPlaceholder: 'Selecciona el nuevo estado',
-        inputLabel: 'Nuevo estado',
-        inputValidator: value => value ? undefined : 'Selecciona el nuevo estado.',
-        showCancelButton: true,
-        confirmButtonText: 'Guardar estado',
-        cancelButtonText: 'Volver',
-        showLoaderOnConfirm: true,
-        allowOutsideClick: () => !Swal.isLoading(),
-        preConfirm: async (value: string) => {
-          try {
-            return await serviceOrdersApi.update(orderId, { status: value as ServiceOrderStatus })
-          } catch (error) {
-            Swal.showValidationMessage(error instanceof Error ? error.message : 'No se pudo actualizar el estado.')
-            return false
-          }
-        },
-      })
-      if (result.isConfirmed && result.value) {
-        const updated = result.value
-        setOrders(previous => previous.map(item => resolveOrderId(item) === orderId ? { ...item, ...updated } : item))
-        void Swal.fire({ toast: true, position: 'top-end', icon: 'success', title: 'Estado actualizado', timer: 1800, showConfirmButton: false })
+      if (destination === 'completed' || destination === 'delivered') {
+        if (!await confirmOrderStatus(order, destination)) return
       }
+      setStatusSavingId(orderId)
+      await serviceOrdersApi.update(orderId, { status: destination })
+      setReloadAttempt(attempt => attempt + 1)
+      void Swal.fire({
+        toast: true,
+        position: 'top-end',
+        icon: 'success',
+        title: `Estado actualizado a ${statusLabels[destination]}`,
+        timer: 1800,
+        showConfirmButton: false,
+      })
     } finally {
+      statusChangeInProgress.current = false
       setStatusChangingId(null)
+      setStatusSavingId(null)
     }
   }
 
@@ -1006,20 +850,36 @@ export default function ServiceOrdersPage() {
         icon: 'error',
         title: 'Operacion fallida',
         text: 'No fue posible identificar la orden.',
-        confirmButtonColor: '#2c5f7c',
       })
       return
     }
 
+    const icons: Root[] = []
     const result = await Swal.fire({
-      icon: 'error',
-      title: 'Eliminar orden definitivamente',
-      html: `La orden <strong>${escapeHtml(order.orderNumber ?? orderId)}</strong> sera borrada fisicamente.<br><br>Esta accion no se puede deshacer. El evento y los datos principales quedaran registrados en auditoria.`,
+      customClass: { popup: 'delete-order-popup' },
+      title: '<span class="delete-order-title"><span class="delete-icon"></span>Eliminar orden definitivamente</span>',
+      html: `
+        <div class="delete-order-number">N.º de orden<strong>${escapeHtml(order.orderNumber || orderId)}</strong></div>
+        <p>La orden será eliminada del sistema. El evento y sus datos principales quedarán almacenados en el registro de auditoría.</p>
+        <div class="delete-order-warning">
+          <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round">
+            <path d="M10.3 4a2 2 0 0 1 3.4 0l8 14a2 2 0 0 1-1.7 3H4a2 2 0 0 1-1.7-3zM12 9v4m0 4h.01"/>
+          </svg>
+          Esta acción no se puede deshacer.
+        </div>`,
+      willOpen: popup => {
+        popup.querySelectorAll<HTMLElement>('.delete-icon').forEach(host => {
+          const root = createRoot(host)
+          root.render(<ActionIcon name="delete" />)
+          icons.push(root)
+        })
+      },
+      didDestroy: () => icons.forEach(root => root.unmount()),
       showCancelButton: true,
-      confirmButtonText: 'Si, eliminar definitivamente',
-      cancelButtonText: 'Conservar orden',
-      confirmButtonColor: '#e74c3c',
-      cancelButtonColor: '#7f8c8d',
+      reverseButtons: true,
+      confirmButtonText: '<span class="delete-icon"></span> Eliminar orden',
+      cancelButtonText: 'Cancelar',
+      confirmButtonColor: 'var(--text-error)',
       focusCancel: true,
     })
 
@@ -1029,532 +889,224 @@ export default function ServiceOrdersPage() {
 
     try {
       await serviceOrdersApi.deletePermanent(orderId)
-      setOrders((prev) => prev.filter((item) => resolveOrderId(item) !== orderId))
-      void Swal.fire({
-        icon: 'success',
-        title: 'Orden eliminada',
-        text: 'La orden fue eliminada definitivamente y la accion quedo registrada.',
-        confirmButtonColor: '#2c5f7c',
-      })
+      setReloadAttempt(attempt => attempt + 1)
+      showOrderSuccess('Orden eliminada', order.orderNumber, 'Eliminación registrada en auditoría')
     } catch (error) {
       const message = error instanceof Error ? error.message : 'No fue posible eliminar la orden.'
       void Swal.fire({
         icon: 'error',
         title: 'Operacion fallida',
         text: message,
-        confirmButtonColor: '#2c5f7c',
       })
     }
   }
 
   useEffect(() => {
-    const abort = new AbortController()
-    void loadOrders(abort.signal)
-    return () => abort.abort()
-  }, [loadOrders])
+    const request = new AbortController()
+    const timer = window.setTimeout(() => {
+      const bypassCache = lastReload.current !== reloadAttempt
+      void loadOrderResources({ ...filters, page: requestedPage }, isTechnician, request.signal, bypassCache).then(data => {
+        if (request.signal.aborted) return
+        lastReload.current = reloadAttempt
+        const lastPage = Math.max(1, Math.ceil(data.orders.total / data.orders.pageSize))
+        if (requestedPage > lastPage) {
+          setRequestedPage(lastPage)
+          return
+        }
+        setOrderPage(data.orders)
+        setProducts(data.products)
+        setCustomers(data.customers)
+        setTechnicians(data.technicians)
+        setStatus('idle')
+      }).catch(() => {
+        if (!request.signal.aborted) setStatus('error')
+      })
+    }, filters.search ? 250 : 0)
+    return () => {
+      window.clearTimeout(timer)
+      request.abort()
+    }
+  }, [isTechnician, filters, requestedPage, reloadAttempt])
+
+  const statuses: (ServiceOrderStatus | 'all')[] = isHistory
+    ? ['all', 'delivered', 'cancelled']
+    : ['all', ...Object.keys(statusLabels) as ServiceOrderStatus[]]
+  const months = orderPage?.months ?? []
+  const availableMonths = historyMonth && !months.includes(historyMonth) ? [historyMonth, ...months] : months
 
   return (
+    <div className="service-orders-page">
     <AdminLayout
       title={isTechnician ? 'Mis ordenes de servicio' : 'Ordenes de servicio'}
       subtitle={
         isTechnician
           ? 'Consulta y actualiza el trabajo tecnico de las ordenes que tienes asignadas.'
-          : 'Administra el ciclo de atencion, prioridad y estado de cada orden.'
+          : 'Gestiona los ingresos y las reparaciones.'
       }
-      actionLabel={canCreate ? 'Nueva orden' : undefined}
-      onAction={canCreate ? openCreatePanel : undefined}
-      actionFooter={<PrinterStatusIndicator refreshKey={printerRefreshKey} />}
+      actionRef={createButton}
+      actionLabel={canCreate && !isHistory ? 'Nueva orden' : undefined}
+      onAction={canCreate && !isHistory ? openCreatePanel : undefined}
+      inert={panelOpen}
     >
-      <div className="admin-toolbar">
-        <label className="search-field">
-          <span>Buscar</span>
-          <input
-            type="search"
-            placeholder="Folio, cliente, equipo o estado"
-            value={query}
-            onChange={(event) => { setQuery(event.target.value); setRequestedPage(1) }}
-          />
-        </label>
-        <div className="order-toolbar-actions">
-        <button className="btn btn-secondary" type="button" disabled={status !== 'idle' || exporting || !filteredOrders.length} onClick={() => { void exportOrders() }}>
-          {exporting ? 'Preparando Excel…' : `Exportar a Excel (${filteredOrders.length})`}
-        </button>
-        <button className="btn btn-ghost" type="button" disabled={status === 'loading'} onClick={refreshOrders}>
-          <span aria-hidden="true">↻</span> Actualizar
-        </button>
-        </div>
-      </div>
-
-      <div className="order-state-filters" role="group" aria-label="Filtrar por estado de la OT">
-        <span className="order-state-filters-label">Estado</span>
-        {(['all', ...Object.keys(statusLabels)] as (ServiceOrderStatus | 'all')[]).map(value => {
-          const count = value === 'all' ? orders.length : orders.filter(order => (order.status ?? 'pending') === value).length
-          const label = value === 'all' ? 'Todas' : statusLabels[value]
-          return <button key={value} type="button" className={`order-state-filter${statusFilter === value ? ' is-selected' : ''}`} aria-pressed={statusFilter === value} aria-label={`${label}: ${count} órdenes`} onClick={() => { setStatusFilter(value); setRequestedPage(1) }}><span>{label}</span><span className="order-state-count">{count}</span></button>
-        })}
-      </div>
-
-      {status === 'loading' && (
-        <ListLoadingState label="Cargando órdenes de servicio..." />
-      )}
-
-      {status === 'error' && (
-        <div className="state-card state-error">
-          <p>{errorMessage}</p>
-          <button className="btn btn-secondary" type="button" onClick={refreshOrders}>
-            Reintentar
+      <PrinterStatusIndicator refreshKey={printerRefreshKey} />
+      <div className="order-list-panel">
+        <div className="order-list-views" role="group" aria-label="Vista de ordenes">
+          <button type="button" className="btn btn-ghost" aria-pressed={!isHistory} onClick={() => changeView('work')}>Ordenes</button>
+          <button type="button" className="btn btn-ghost" aria-pressed={isHistory} onClick={() => changeView('history')}>Historial</button>
+          <button type="button" className="btn btn-ghost order-refresh" disabled={status !== 'idle'}
+            aria-label="Actualizar lista" title="Actualizar lista" onClick={refreshOrders}>
+            <span aria-hidden="true">↻</span>
           </button>
         </div>
-      )}
-
-      {status === 'idle' && filteredOrders.length === 0 && (
-        <div className="state-card">
-          <p>{orders.length ? 'No hay órdenes que coincidan con los filtros.' : isTechnician ? 'No tienes ordenes asignadas.' : 'No hay ordenes de servicio activas.'}</p>
-          {orders.length > 0 && <button className="btn btn-ghost" type="button" onClick={() => { setQuery(''); setStatusFilter('all'); setRequestedPage(1) }}>Limpiar filtros</button>}
-          {canCreate && !orders.length && <button className="btn btn-secondary" type="button" onClick={openCreatePanel}>
-            Crear primera orden
-          </button>}
+        <div className={isHistory ? 'order-list-toolbar history-toolbar' : 'order-list-toolbar'}>
+          <input
+            type="search"
+            aria-label={isHistory ? 'Buscar en historial' : 'Buscar ordenes'}
+            placeholder={isHistory ? 'Buscar folio o cliente…' : 'Buscar folio, cliente, equipo o estado…'}
+            maxLength={120}
+            value={query}
+            onChange={event => changeFilters(() => setQuery(event.target.value))}
+          />
+          {isHistory && (
+            <SearchSelect
+              label="Mes de ingreso"
+              placeholder="Todos los meses"
+              value={historyMonth}
+              options={[
+                { id: '', name: 'Todos los meses' },
+                ...availableMonths.map(month => ({ id: month, name: historyMonthLabel(month) })),
+              ]}
+              searchable={false}
+              allowClear={false}
+              disabled={status === 'loading' && !orderPage}
+              onSelect={month => {
+                const next = month?.id ?? ''
+                if (next !== historyMonth) changeFilters(() => setHistoryMonth(next))
+              }}
+            />
+          )}
+          <SearchSelect
+            label="Filtrar por estado"
+            placeholder="Todos los estados"
+            value={statusFilter}
+            searchable={false}
+            allowClear={false}
+            options={statuses.map(value => {
+              const label = value === 'all' ? 'Todos los estados' : statusLabels[value]
+              const count = value === 'all' ? orderPage?.all : orderPage?.counts[value] ?? 0
+              return { id: value, name: orderPage && status === 'idle' ? `${label} (${count})` : label }
+            })}
+            onSelect={option => {
+              const next = statuses.find(value => value === option?.id)
+              if (next && next !== statusFilter) changeFilters(() => setStatusFilter(next))
+            }}
+          />
+          <button className="btn btn-ghost" type="button" disabled={status !== 'idle' || exporting || !total} onClick={() => { void exportOrders() }}>
+            <span aria-hidden="true">↓</span>{exporting ? 'Preparando Excel…' : `Exportar a Excel (${total})`}
+          </button>
         </div>
-      )}
 
-      {status === 'idle' && filteredOrders.length > 0 && (
-        <div className="table-card service-orders-table">
-          <table>
-            <thead>
-              <tr>
-                <th>Creacion</th>
-                <th className="col-order">Orden</th>
-                <th>Equipo</th>
-                <th className="col-status">Estado</th>
-                <th>Prioridad</th>
-                <th>Total</th>
-                <th>Acciones</th>
-              </tr>
-            </thead>
-            <tbody>
-              {pagination.items.map((order) => (
-                <tr key={resolveOrderId(order) || `${order.customerId}-${order.deviceType}`}>
-                  <td className="cell-date">{formatChileDate(order.createdAt)}</td>
-                  <td className="col-order">
-                    <div className="cell-title order-number">{order.orderNumber || 'Sin folio'}</div>
-                    <span className="cell-subtitle">
-                      {resolveCustomerName(order.customerId, order.customerName)}
-                    </span>
-                  </td>
-                  <td>
-                    <div className="cell-title">{order.deviceType}</div>
-                    <span className="cell-subtitle">{order.deviceBrand}</span>
-                  </td>
-                  <td className="col-status">
-                    {orderStatusOptions(role, order.status ?? 'pending').some(value => value !== (order.status ?? 'pending')) ? (
-                      <button type="button" className={`order-state order-state--${order.status ?? 'pending'} order-state-editable`} disabled={Boolean(statusChangingId)} onClick={() => { void handleStatusChange(order) }} aria-label={`Cambiar estado de ${order.orderNumber || 'la orden'}. Estado actual: ${statusLabels[order.status ?? 'pending']}`} title="Cambiar estado de la orden">
-                        <span className="order-state-dot" aria-hidden="true" />{statusLabels[order.status ?? 'pending']}<span aria-hidden="true">▾</span>
-                      </button>
-                    ) : <span className={`order-state order-state--${order.status ?? 'pending'}`}><span className="order-state-dot" aria-hidden="true" />{statusLabels[order.status ?? 'pending']}</span>}
+        {status === 'loading' && (
+          <ListLoadingState label={isHistory ? 'Cargando historial…' : 'Cargando ordenes de servicio…'} />
+        )}
 
-                  </td>
-                  <td>{priorityLabels[order.priority ?? 'medium']}</td>
-                  <td>${(order.totalCost ?? 0).toLocaleString('es-CL')}</td>
-                  <td>
-                    <div className="row-actions">
-                      {['delivered', 'cancelled'].includes(order.status ?? 'pending') ? (
-                        <button
-                          className="btn btn-ghost btn-small btn-icon"
-                          type="button"
-                          onClick={() => openEditPanel(order)}
-                          aria-label="Ver orden"
-                          title="Ver"
-                        >
-                          <ActionIcon name="view" />
-                        </button>
-                      ) : (
-                        <button
-                          className="btn btn-ghost btn-small btn-icon"
-                          type="button"
-                          onClick={() => openEditPanel(order)}
-                          aria-label="Editar orden"
-                          title="Editar"
-                        >
-                          <ActionIcon name="edit" />
-                        </button>
-                      )}
-                      <button
-                        className="btn btn-ghost btn-small btn-icon"
-                        type="button"
-                        onClick={() => handlePrint(order)}
-                        aria-label="Imprimir orden"
-                        title="Imprimir documento"
-                      >
-                        <ActionIcon name="print" />
-                      </button>
-                      {canCancel &&
-                        !['delivered', 'cancelled'].includes(order.status ?? 'pending') && (
-                          <button
-                            className="btn btn-secondary btn-small btn-icon"
-                            type="button"
-                            onClick={() => handleCancel(order)}
-                            aria-label="Cancelar orden"
-                            title="Cancelar"
-                          >
-                            <ActionIcon name="disable" />
-                          </button>
-                        )}
-                      {isAdmin && (
-                        <button
-                          className="btn btn-danger btn-small btn-icon"
-                          type="button"
-                          onClick={() => handlePermanentDelete(order)}
-                          aria-label="Eliminar orden definitivamente"
-                          title="Eliminar definitivamente"
-                        >
-                          <ActionIcon name="delete" />
-                        </button>
-                      )}
-                    </div>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      )}
-
-      {status === 'idle' && filteredOrders.length > 0 && (
-        <nav className="order-pagination" aria-label="Paginación de órdenes">
-          <span aria-live="polite">Mostrando {pagination.first}–{pagination.last} de {filteredOrders.length} órdenes</span>
-          <div className="order-pagination-controls">
-            <button className="btn btn-ghost btn-small" type="button" disabled={pagination.page === 1} onClick={() => setRequestedPage(pagination.page - 1)}>Anterior</button>
-            <span>Página {pagination.page} de {pagination.totalPages}</span>
-            <button className="btn btn-ghost btn-small" type="button" disabled={pagination.page === pagination.totalPages} onClick={() => setRequestedPage(pagination.page + 1)}>Siguiente</button>
+        {status === 'error' && (
+          <div className="state-card state-error">
+            <p role="alert">No se pudo cargar la lista de ordenes.</p>
+            <button className="btn btn-secondary" type="button" onClick={refreshOrders}>
+              Reintentar
+            </button>
           </div>
-        </nav>
-      )}
+        )}
+
+        {status === 'idle' && total === 0 && (
+          <div className="state-card">
+            <p role="status">{hasFilters ? 'No hay ordenes que coincidan con los filtros.' : isHistory ? 'Todavia no hay ordenes en el historial.' : 'No hay ordenes en esta vista.'}</p>
+            {hasFilters && (
+              <button className="btn btn-ghost" type="button" onClick={() => changeFilters(() => {
+                setQuery('')
+                setStatusFilter('all')
+                setHistoryMonth('')
+              })}>Limpiar filtros</button>
+            )}
+          </div>
+        )}
+
+        {status === 'idle' && orderPage && total > 0 && (
+          <OrdersTable
+            recentId={recentId}
+            pagination={orderPage}
+            role={role}
+            isAdmin={isAdmin}
+            canCancel={canCancel}
+            statusChangingId={statusChangingId}
+            statusSavingId={statusSavingId}
+            resolveCustomerName={resolveCustomerName}
+            onEdit={openEditPanel}
+            onPrint={handlePrint}
+            onStatusChange={handleStatusChange}
+            onCancelOrder={handleCancel}
+            onDelete={handlePermanentDelete}
+            onPageChange={page => {
+              setStatus('loading')
+              setRequestedPage(page)
+            }}
+          />
+        )}
+      </div>
+    </AdminLayout>
 
       {panelOpen && (
-        <div className="modal-overlay" role="dialog" aria-modal="true" onClick={closePanel}>
-          <div className="modal modal-lg" onClick={(event) => event.stopPropagation()}>
-            <div className="modal-header">
-              <div>
-                <h2>
-                  {isReadOnly
-                    ? 'Detalle de la orden'
-                    : isEditing
-                      ? 'Seguimiento de la orden'
-                      : 'Ingreso de equipo'}
-                </h2>
-                <p>
-                  {isReadOnly
-                    ? 'Esta orden esta finalizada y se muestra en modo de consulta.'
-                    : isEditing
-                      ? 'Actualiza el avance tecnico, los repuestos, los servicios y los costos.'
-                      : 'Registra al cliente, el equipo recibido y la falla informada.'}
-                </p>
-              </div>
-              <button className="btn btn-secondary" type="button" onClick={closePanel}>
-                Cerrar
-              </button>
-            </div>
-            <form className="modal-form-wrapper" onSubmit={handleSubmit}>
-              <div className="modal-scroll-area">
-                <fieldset className="form-section">
-                  <legend>Datos de recepcion</legend>
-                  <p className="form-section-help">
-                    {isEditing
-                      ? 'Estos datos corresponden al ingreso original del equipo.'
-                      : 'Identifica al cliente y describe el equipo que queda en el servicio tecnico.'}
-                  </p>
-                  <div className="form-grid">
-                    <SearchSelect label="Cliente" placeholder="Selecciona un cliente" value={formState.customerId} selectedName={customerOptions.find(customer => customer.id === formState.customerId)?.label} options={customerOptions.map(customer => ({ id: customer.id, name: customer.label, searchText: `${customer.label} ${(customersById[customer.id]?.rut ?? '').replace(/[^0-9kK]/g, '')}` }))} required disabled={!canEditIntake} onSelect={customer => { if (customer) setFormState(previous => ({ ...previous, customerId: customer.id })) }} labelAction={!isEditing && canCreate ? <button className="btn btn-ghost btn-small" type="button" onClick={() => setQuickCustomerOpen(true)}>+ Nuevo cliente</button> : undefined} />
-                    <label className="field">
-                      <span>Categoria o tipo de equipo</span>
-                      <input
-                        type="text"
-                        list="device-type-suggestions"
-                        value={formState.deviceType}
-                        onChange={(event) => {
-                          setFormState((prev) => ({ ...prev, deviceType: event.target.value, deviceBrandId: null, deviceModelId: null }))
-                          if (deviceTypeError) {
-                            setDeviceTypeError('')
-                          }
-                        }}
-                        onBlur={() => {
-                          const normalizedValue = normalizeDeviceType(formState.deviceType)
-                          setFormState((prev) => ({ ...prev, deviceType: normalizedValue }))
-                          if (!isValidDeviceType(normalizedValue)) {
-                            setDeviceTypeError('Ingresa solo una palabra en categoria (sin espacios ni simbolos).')
-                            return
-                          }
-                          setDeviceTypeError('')
-                        }}
-                        placeholder="Ej. Celular, notebook, monitor"
-                        required
-                        disabled={!canEditIntake}
-                      />
-                      {deviceTypeError && <small className="field-error">{deviceTypeError}</small>}
-                      <datalist id="device-type-suggestions">
-                        {deviceTypeSuggestions.map((deviceType) => (
-                          <option key={deviceType} value={deviceType} />
-                        ))}
-                      </datalist>
-                    </label>
-                    <DeviceSelector
-                      key={selectedOrder ? resolveOrderId(selectedOrder) : 'new'}
-                      deviceType={formState.deviceType}
-                      deviceBrand={formState.deviceBrand}
-                      deviceModel={formState.deviceModel}
-                      deviceBrandId={formState.deviceBrandId}
-                      deviceModelId={formState.deviceModelId}
-                      disabled={!canEditIntake}
-                      onChange={(values) => setFormState((previous) => ({ ...previous, ...values, deviceModel: values.deviceModel ?? '' }))}
-                    />
-                    <label className="field field-full">
-                      <span>Numero de serie o IMEI</span>
-                      <input
-                        type="text"
-                        value={formState.serialNumber ?? ''}
-                        onChange={(event) =>
-                          setFormState((prev) => ({ ...prev, serialNumber: event.target.value }))
-                        }
-                        placeholder="Segun corresponda al equipo"
-                        disabled={!canEditIntake}
-                      />
-                    </label>
-                    <label className="field field-full">
-                      <span>Falla informada por el cliente</span>
-                      <textarea
-                        rows={3}
-                        value={formState.problemDescription}
-                        onChange={(event) =>
-                          setFormState((prev) => ({ ...prev, problemDescription: event.target.value }))
-                        }
-                        required
-                        disabled={!canEditIntake}
-                      />
-                    </label>
-                  </div>
-                </fieldset>
-
-                <fieldset className="form-section">
-                  <legend>{isEditing ? 'Gestion de la orden' : 'Gestion inicial'}</legend>
-                  <p className="form-section-help">
-                    {isEditing
-                      ? 'Administra responsable, prioridad, avance y fecha comprometida.'
-                      : 'Define la prioridad, el responsable y la fecha estimada de entrega.'}
-                  </p>
-                  <div className="form-grid">
-                    {isEditing && (
-                      <label className="field">
-                        <span>Estado</span>
-                        <select
-                          value={formState.status ?? 'pending'}
-                          onChange={(event) =>
-                            setFormState((prev) => ({
-                              ...prev,
-                              status: event.target.value as ServiceOrderStatus,
-                            }))
-                          }
-                          disabled={!canChangeStatus}
-                        >
-                          {availableStatuses.map((statusValue) => (
-                            <option key={statusValue} value={statusValue}>
-                              {statusLabels[statusValue]}
-                            </option>
-                          ))}
-                        </select>
-                      </label>
-                    )}
-                    <div className="field">
-                      <span id="order-priority-label">Prioridad</span>
-                      <div className="priority-checks" role="radiogroup" aria-labelledby="order-priority-label">
-                        {Object.entries(priorityLabels).map(([value, label]) => (
-                          <label key={value} className={(formState.priority ?? 'medium') === value ? 'is-selected' : ''}>
-                            <input type="radio" name="order-priority" value={value} checked={(formState.priority ?? 'medium') === value} disabled={!canEditManagement} onChange={() => setFormState(previous => ({ ...previous, priority: value as ServiceOrderPriority }))} />
-                            <span>{label}</span>
-                          </label>
-                        ))}
-                      </div>
-                    </div>
-                    <SearchSelect label="Técnico asignado" placeholder="Selecciona un técnico" value={effectiveTechnicianId} selectedName={technicianOptions.find(technician => technician.id === effectiveTechnicianId)?.label} options={technicianOptions.map(technician => ({ id: technician.id, name: technician.label }))} disabled={!canEditManagement} emptyLabel="Sin asignar" allowClear={activeTechnicians.length !== 1} onSelect={technician => setFormState(previous => ({ ...previous, technicianId: technician?.id ?? '' }))} />
-                    <label className="field">
-                      <span>Fecha estimada</span>
-                      <input
-                        type="date"
-                        min={keepingHistoricalDate ? undefined : today}
-                        onInvalid={(event) => { event.preventDefault(); void Swal.fire({ icon: 'warning', title: 'Fecha inválida', text: 'La fecha estimada no puede ser anterior a hoy.' }) }}
-                        value={formState.estimatedDelivery ?? ''}
-                        onChange={(event) =>
-                          setFormState((prev) => ({
-                            ...prev,
-                            estimatedDelivery: event.target.value,
-                          }))
-                        }
-                        disabled={!canEditManagement}
-                      />
-                    </label>
-                  </div>
-                </fieldset>
-
-                {isEditing && (
-                  <fieldset className="form-section">
-                    <legend>Trabajo tecnico y costos</legend>
-                    <p className="form-section-help">
-                      Registra el diagnostico, el trabajo realizado y los items utilizados.
-                    </p>
-                    <div className="form-grid">
-                      <label className="field field-full">
-                        <span>Diagnostico</span>
-                        <textarea
-                          rows={3}
-                          value={formState.diagnosis ?? ''}
-                          onChange={(event) =>
-                            setFormState((prev) => ({ ...prev, diagnosis: event.target.value }))
-                          }
-                          disabled={!canEditTechnical}
-                        />
-                      </label>
-                      <label className="field field-full">
-                        <span>Trabajo realizado</span>
-                        <textarea
-                          rows={3}
-                          value={formState.workDone ?? ''}
-                          onChange={(event) =>
-                            setFormState((prev) => ({ ...prev, workDone: event.target.value }))
-                          }
-                          disabled={!canEditTechnical}
-                        />
-                      </label>
-                      <div className="table-card field-full">
-                        <div className="admin-toolbar items-toolbar">
-                          <strong>Repuestos y servicios</strong>
-                          <div className="row-actions">
-                            <button
-                              className="btn btn-secondary btn-small"
-                              type="button"
-                              onClick={addItemRow}
-                              disabled={!canEditTechnical}
-                            >
-                              Agregar item
-                            </button>
-                          </div>
-                        </div>
-                        <table className="items-table">
-                          <thead>
-                            <tr>
-                              <th>Producto</th>
-                              <th>Cantidad</th>
-                              <th>Precio Unit.</th>
-                              <th>Subtotal</th>
-                              <th className="items-actions">Acciones</th>
-                            </tr>
-                          </thead>
-                          <tbody>
-                            {(formState.items ?? []).length === 0 && (
-                              <tr>
-                                <td colSpan={5}>Sin items asociados.</td>
-                              </tr>
-                            )}
-                            {(formState.items ?? []).map((item, index) => {
-                              const quantity = item.quantity ?? 1
-                              const unitPrice = Number.isFinite(item.unitPrice)
-                                ? item.unitPrice
-                                : 0
-                              const subtotal = unitPrice * quantity
-                              return (
-                                <tr key={`${item.productId}-${index}`}>
-                                  <td>{item.productName}</td>
-                                  <td>{quantity}</td>
-                                  <td>{formatCurrency(unitPrice)}</td>
-                                  <td>{formatCurrency(subtotal)}</td>
-                                  <td className="items-actions">
-                                    <button
-                                      className="btn btn-ghost btn-small btn-icon"
-                                      type="button"
-                                      onClick={() => removeItemRow(index)}
-                                      aria-label="Eliminar item"
-                                      title="Eliminar"
-                                      disabled={!canEditTechnical}
-                                    >
-                                      <ActionIcon name="delete" />
-                                    </button>
-                                  </td>
-                                </tr>
-                              )
-                            })}
-                            {(formState.items ?? []).length > 0 && (
-                              <tr>
-                                <td colSpan={3}>Total items</td>
-                                <td>{formatCurrency(itemsTotal)}</td>
-                                <td></td>
-                              </tr>
-                            )}
-                          </tbody>
-                        </table>
-                      </div>
-                      <label className="field">
-                        <span>Costo mano de obra</span>
-                        <input
-                          type="number"
-                          min="0"
-                          value={formState.laborCost ?? ''}
-                          onChange={(event) => {
-                            const value = event.target.value
-                            setFormState((prev) => ({
-                              ...prev,
-                              laborCost: value === '' ? undefined : Number(value),
-                            }))
-                          }}
-                          disabled={!canEditLaborCost}
-                        />
-                      </label>
-                    </div>
-                  </fieldset>
-                )}
-              </div>
-              <div className="form-actions modal-footer-actions">
-                {canSubmit ? (
-                  <button
-                    className="btn btn-primary"
-                    type="submit"
-                    aria-disabled={isEditing && !isUpdateDirty}
-                    disabled={isSaving}
-                    onClick={(event) => {
-                      if (isEditing && !isUpdateDirty) {
-                        event.preventDefault()
-                        void Swal.fire({
-                          toast: true,
-                          position: 'center',
-                          icon: 'info',
-                          title: 'No hay cambios para guardar.',
-                          showConfirmButton: false,
-                          timer: 2000,
-                          timerProgressBar: true,
-                        })
-                      }
-                    }}
-                  >
-                    {isSaving && <span className="btn-spinner" aria-hidden="true" />}
-                    {isSaving
-                      ? 'Guardando...'
-                      : isEditing
-                        ? 'Guardar seguimiento'
-                        : 'Registrar ingreso'}
-                  </button>
-                ) : null}
-                <button className="btn btn-secondary" type="button" onClick={closePanel}>
-                  {isReadOnly ? 'Cerrar' : 'Cancelar'}
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
+        <OrderDialog
+          title={isReadOnly ? 'Detalle de la orden' : isEditing ? 'Seguimiento de la orden' : 'Nueva orden de servicio'}
+          description={
+            isReadOnly
+              ? 'Esta orden esta finalizada y se muestra en modo de consulta.'
+              : isEditing
+                ? 'Actualiza el avance tecnico, los repuestos, los servicios y los costos.'
+                : 'Ingreso de equipo · Registra una nueva recepcion.'
+          }
+          inactive={quickCustomerOpen}
+          saving={isSaving}
+          returnFocus={orderOpener}
+          onClose={() => { void requestClosePanel() }}
+        >
+          <OrderForm
+            formState={formState}
+            setFormState={setFormState}
+            permissions={{ canEditIntake, canEditManagement, canChangeStatus, canEditTechnical, canEditLaborCost, canSubmit }}
+            isEditing={isEditing}
+            isReadOnly={isReadOnly}
+            isUpdateDirty={isUpdateDirty}
+            isSaving={isSaving}
+            customerOptions={customerOptions}
+            technicianOptions={technicianOptions}
+            effectiveTechnicianId={effectiveTechnicianId}
+            allowClearTechnician={activeTechnicians.length !== 1}
+            availableStatuses={availableStatuses}
+            today={today}
+            deviceSelectorKey={selectedOrder ? resolveOrderId(selectedOrder) : 'new'}
+            deviceTypeError={deviceTypeError}
+            clearDeviceTypeError={() => setDeviceTypeError('')}
+            onNewCustomer={!isEditing && canCreate ? opener => {
+              setCustomerOpener(opener)
+              setQuickCustomerOpen(true)
+            } : undefined}
+            addItemRow={addItemRow}
+            removeItemRow={removeItemRow}
+            onSubmit={handleSubmit}
+            onClose={() => { void requestClosePanel() }}
+          />
+        </OrderDialog>
       )}
 
       {panelOpen && quickCustomerOpen && (
         <QuickCustomerForm
           onCreate={handleQuickCustomerCreate}
+          returnFocus={customerOpener}
           onClose={() => setQuickCustomerOpen(false)}
         />
       )}
-    </AdminLayout>
+    </div>
   )
 }

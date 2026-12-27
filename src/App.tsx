@@ -1,36 +1,23 @@
-import ServiceBusinessBrand from './components/ServiceBusinessBrand.tsx'
-import { useEffect, useMemo, useState } from 'react'
-import Swal from 'sweetalert2'
+import AppHeader from './components/AppHeader.tsx'
+import { useEffect, useState } from 'react'
+import Swal from './ui/alerts.ts'
 import { Link, useLocation, useNavigate } from 'react-router-dom'
 import { getSession } from './auth/session.ts'
-import { useLogout } from './auth/useLogout.ts'
 import AppFooter from './components/AppFooter.tsx'
 import homeHero from './assets/servicio-tecnico-home-1.jpg'
 import homeThumbOne from './assets/servicio-tecnico-2.jpg'
 import homeThumbTwo from './assets/servicio-tecnico-3.jpg'
 
+const mediaItems = [
+  { src: homeHero, alt: 'Manos de un tecnico reparando un celular' },
+  { src: homeThumbOne, alt: 'Celulares de distintos modelos sobre una mesa' },
+  { src: homeThumbTwo, alt: 'Herramientas de precision ordenadas sobre una mesa' },
+]
+
 function App() {
   const location = useLocation()
   const navigate = useNavigate()
   const session = getSession()
-  const handleLogout = useLogout()
-  const mediaItems = useMemo(
-    () => [
-      {
-        src: homeHero,
-        alt: 'Tecnico revisando un equipo de servicio',
-      },
-      {
-        src: homeThumbOne,
-        alt: 'Mesa de reparacion con herramientas de diagnostico',
-      },
-      {
-        src: homeThumbTwo,
-        alt: 'Tecnico realizando mantenimiento a dispositivo electronico',
-      },
-    ],
-    [],
-  )
   const [activeMediaIndex, setActiveMediaIndex] = useState(0)
   const activeMedia = mediaItems[activeMediaIndex] ?? mediaItems[0]
 
@@ -49,7 +36,6 @@ function App() {
       title: 'Sesion expirada',
       text: 'Tu sesion ha expirado por seguridad. Inicia sesion nuevamente para continuar.',
       confirmButtonText: 'Entendido',
-      confirmButtonColor: '#2c5f7c',
     }).finally(() => {
       navigate('/', { replace: true })
     })
@@ -57,48 +43,22 @@ function App() {
 
   return (
     <div className="app-shell">
-      <header className="topbar">
-        <div className="container topbar-inner">
-          <ServiceBusinessBrand />
-          <nav className="topbar-actions" aria-label="Main navigation">
-            {session ? (
-              <>
-                <span className="session-email">{session.email}</span>
-                <Link to="/dashboard" className="btn btn-secondary">
-                  Dashboard
-                </Link>
-                <button
-                  type="button"
-                  className="btn btn-ghost"
-                  onClick={handleLogout}
-                >
-                  Salir
-                </button>
-              </>
-            ) : (
-              <Link to="/login" className="btn btn-primary">
-                Login
-              </Link>
-            )}
-          </nav>
-        </div>
-      </header>
+      <AppHeader />
 
-      <main className="container main-content home-main">
-        <section className="panel home-panel home-panel-shell">
+      <main className="container main-content admin-main">
+        <section className="panel landing-panel home-panel">
           <div className="home-hero">
             <div className="home-copy">
-              <h1>Sistema Servicio Tecnico</h1>
+              <h1>Gestion del servicio tecnico</h1>
               <p>
-                Gestiona ordenes, clientes y procesos de soporte desde una
-                interfaz optimizada para tablet y escritorio.
+                Registra equipos, sigue el avance de las reparaciones y consulta el historial de tus clientes.
               </p>
               <div className="home-actions">
                 <Link
                   to={session ? '/dashboard' : '/login'}
                   className="btn btn-primary"
                 >
-                  {session ? 'Ir al dashboard' : 'Iniciar sesion'}
+                  {session ? 'Ir al panel principal' : 'Iniciar sesion'}
                 </Link>
               </div>
             </div>
@@ -108,17 +68,17 @@ function App() {
                 src={activeMedia.src}
                 alt={activeMedia.alt}
               />
-              <div className="home-thumbs" aria-label="Galeria de imagenes">
+              <div className="home-thumbs" role="group" aria-label="Galeria del servicio tecnico">
                 {mediaItems.map((item, index) => (
                   <button
                     key={item.src}
                     type="button"
-                    className={`home-thumb-button ${index === activeMediaIndex ? 'is-active' : ''}`}
+                    className="home-thumb-button"
                     onClick={() => setActiveMediaIndex(index)}
-                    aria-label={`Ver imagen ${index + 1}`}
+                    aria-label={`Ver foto: ${item.alt}`}
                     aria-pressed={index === activeMediaIndex}
                   >
-                    <img src={item.src} alt={item.alt} />
+                    <img src={item.src} alt="" />
                   </button>
                 ))}
               </div>
