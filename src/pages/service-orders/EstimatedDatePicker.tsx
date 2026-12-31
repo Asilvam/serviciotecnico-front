@@ -94,7 +94,7 @@ export default function EstimatedDatePicker({ value, today, disabled, onChange }
   }
 
   const select = (date: string) => {
-    if (date && date < today) return
+    if (date < today) return
     onChange(date)
     close()
   }
@@ -179,12 +179,13 @@ export default function EstimatedDatePicker({ value, today, disabled, onChange }
           {weekdays.map(day => <abbr title={day} key={day}>{day.slice(0, 2)}</abbr>)}
           {Array.from({ length: 42 }, (_, index) => {
             const date = addDays(firstDay, index - leadingDays)
-            if (monthOf(date) !== month) return <div key={date} aria-hidden="true" />
+            if (date < firstDay) return <div key={date} aria-hidden="true" />
             return (
               <button
                 key={date}
                 type="button"
                 data-date={date}
+                data-next-month={monthOf(date) !== month || undefined}
                 tabIndex={date === activeDate ? 0 : -1}
                 aria-label={withoutAccents(dayLabel.format(asDate(date)))}
                 aria-current={date === today ? 'date' : undefined}
@@ -197,10 +198,6 @@ export default function EstimatedDatePicker({ value, today, disabled, onChange }
               </button>
             )
           })}
-        </div>
-        <div className="estimated-date-footer">
-          <button type="button" className="btn btn-ghost" disabled={!value} onClick={() => select('')}>Quitar fecha</button>
-          <button type="button" className="btn btn-secondary" onClick={() => select(today)}>Hoy</button>
         </div>
       </div>
     </div>

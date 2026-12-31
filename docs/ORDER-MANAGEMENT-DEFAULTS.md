@@ -8,7 +8,9 @@ Técnico asignado utiliza el mismo selector compacto con búsqueda integrada que
 
 La fecha estimada de una orden nueva se inicializa con el día actual de America/Santiago al abrir el formulario. La API también aplica hoy si se omite en un alta. El calendario impide nuevas fechas anteriores a hoy y muestra la advertencia en español con SweetAlert2. La API valida la misma restricción antes de guardar.
 
-Una orden histórica puede conservar su fecha vencida cuando se editan otros datos. No se puede cambiar a otra fecha pasada. La fecha se trata como día calendario; hoy se calcula en Chile, no en UTC ni con la zona horaria del navegador. Se puede borrar explícitamente una fecha al editar, ya que no se cambió la regla de obligatoriedad.
+El calendario mensual muestra seis semanas y permite seleccionar los primeros días del mes siguiente sin cambiar de vista. Las flechas cambian de mes. El selector no tiene botones de acceso rápido ni de borrado.
+
+Una orden histórica puede conservar su fecha vencida cuando se editan otros datos. No se puede cambiar a otra fecha pasada. La fecha se trata como día calendario; hoy se calcula en Chile, no en UTC ni con la zona horaria del navegador.
 
 Validación: pruebas de día de Chile cerca de medianoche UTC, fechas de hoy/futuras, rechazo del pasado y conservación de fechas históricas. TypeScript, ESLint y compilación de ambos proyectos. Verificación visual de la selección Media, técnico único y fecha inicial. No se guardaron órdenes de prueba en la base de negocio.
 

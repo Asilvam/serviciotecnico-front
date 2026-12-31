@@ -1797,8 +1797,7 @@ body .swal2-popup:is(.print-options-popup, .service-order-item-popup) {
   box-shadow: var(--shadow-soft);
 }
 
-.estimated-date-month,
-.estimated-date-footer {
+.estimated-date-month {
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -1864,13 +1863,8 @@ body .swal2-popup:is(.print-options-popup, .service-order-item-popup) {
   opacity: .46;
 }
 
-.estimated-date-footer {
-  padding-top: 8px;
-  border-top: 1px solid var(--border);
-}
-
-.estimated-date-footer .btn {
-  min-height: 44px;
+.estimated-date-grid button[data-next-month] {
+  color: var(--text-muted);
 }
 
 /* Orders and history share the same toolbar, table and pagination. */
