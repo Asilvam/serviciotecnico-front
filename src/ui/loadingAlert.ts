@@ -57,7 +57,6 @@ export function requestLoadingTitle(method: string, path: string): string | unde
   if (path === '/auth/profile') return 'Validando permisos…'
   if (method === 'get' && path.startsWith('/device-catalog/brands')) return 'Cargando marcas…'
   if (method === 'get' && path.startsWith('/device-catalog/models')) return 'Cargando modelos…'
-  if (path.startsWith('/tracking/')) return 'Consultando estado…'
   if (/\/print(?:-80mm)?$/.test(path)) return 'Enviando impresion…'
   if (method === 'delete') return 'Eliminando…'
   if (method !== 'get') return 'Guardando…'

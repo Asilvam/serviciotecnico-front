@@ -122,20 +122,6 @@ export type PrintJob = PrintTicketResult & {
   warnings?: string[]
 }
 
-export type PublicTrackingResult = {
-  orderNumber: string
-  device: {
-    type: string
-    brand: string
-    model?: string
-  }
-  status: ServiceOrderStatus
-  statusLabelEs: string
-  estimatedDelivery?: string
-  updatedAt?: string
-  trackingExpiresAt?: string
-}
-
 export type ServiceOrderListFilters = {
   view: 'work' | 'history'
   search?: string

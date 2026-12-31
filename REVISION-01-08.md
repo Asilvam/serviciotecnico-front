@@ -1,5 +1,7 @@
 # Revisión del frontend — 01-08-2026
 
+> Actualización de alcance. Las referencias al seguimiento público describen la versión auditada. Se retiró la consulta por enlace y se mantiene la gestión interna de órdenes.
+
 ## Resumen
 
 El proyecto compila correctamente y no presenta errores de ESLint. La revisión detectó dos problemas funcionales de prioridad alta, tres riesgos de prioridad media y una brecha de cobertura automatizada.

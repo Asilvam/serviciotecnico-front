@@ -1,5 +1,7 @@
 # Fase 00 — Auditoría del frontend de Servicio Técnico
 
+> Actualización de alcance. Las referencias al seguimiento público describen la versión auditada. Se retiró la consulta por enlace y se mantiene la gestión interna de órdenes.
+
 **Base revisada** · develop, commit 92976e2
 **Alcance** · El orden de diseño, implementación y validación es **escritorio → iPad → otras tablets → móvil**. Primero se trabaja en escritorio, después se verifica iPad en vertical y horizontal, luego se cubren otras tablets y al final se adapta para teléfonos. Las mediciones a 360 y 390 px quedan como referencia para esa última etapa.
 

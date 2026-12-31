@@ -106,14 +106,13 @@ test('cleanup also works after an error and permits a later loading dialog', () 
   assert.equal(state.closed, 2)
 })
 
-test('all list, session, tracking and mutation requests have titles; polling stays quiet', () => {
+test('all list, session and mutation requests have titles; polling stays quiet', () => {
   const state = setup()
   for (const resource of ['customers', 'technicians', 'products', 'users', 'service-orders']) {
     assert.match(state.requestLoadingTitle('get', '/' + resource), /^Cargando /)
   }
   assert.equal(state.requestLoadingTitle('post', '/auth/login'), 'Iniciando sesion…')
   assert.equal(state.requestLoadingTitle('get', '/auth/profile'), 'Validando permisos…')
-  assert.equal(state.requestLoadingTitle('get', '/tracking/token'), 'Consultando estado…')
   assert.equal(state.requestLoadingTitle('post', '/service-orders/id/print'), 'Enviando impresion…')
   assert.equal(state.requestLoadingTitle('patch', '/customers/id'), 'Guardando…')
   assert.equal(state.requestLoadingTitle('delete', '/customers/id'), 'Eliminando…')

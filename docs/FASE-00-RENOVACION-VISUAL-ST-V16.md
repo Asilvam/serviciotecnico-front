@@ -1,4 +1,6 @@
 # Servicio Técnico · Renovación visual V16
+
+> Actualización de alcance. Las referencias al seguimiento público describen la versión auditada. Se retiró la consulta por enlace y se mantiene la gestión interna de órdenes.
 ## Fase 0 · Auditoría de alcance y viabilidad
 
 **Resultado** · Viable por etapas sobre React y CSS existentes. La primera entrega recomendada se limita a las bases visuales compartidas. No requiere nuevas dependencias, API ni migraciones. Fases 1 a 6 aplicadas en develop. Avance al final del informe.

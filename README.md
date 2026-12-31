@@ -47,7 +47,6 @@ npm run preview
 - `/products`: protegido.
 - `/service-orders`: protegido.
 - `/users`: protegido; ademas valida permisos admin en la pagina.
-- `/tracking/:token`: público; muestra únicamente el estado seguro asociado al QR.
 
 ## Roles y alcances
 
@@ -140,12 +139,9 @@ Pendiente -> En proceso -> Espera repuestos -> En proceso -> Completada -> Entre
   predeterminada del sistema; en Windows el ticket usa la cola RAW y espera su
   resultado, sin acceso USB directo.
 - Si el agent está desconectado se muestra el `503` recibido, y si el hardware,
-  PDF, QR o la cola RAW falla se presenta el error reportado por el agent.
+  PDF o la cola RAW falla se presenta el error reportado por el agent.
 - Después de 30 segundos, `queued` o `printing` se muestran como trabajo aún activo y no como error. `unknown` pide revisar físicamente antes de reimprimir.
-- Ambos documentos incluyen un QR firmado hacia `/tracking/:token`, sin exponer datos personales ni el identificador interno directamente.
-- La página pública muestra hasta cuándo estará disponible una orden entregada o
-  cancelada. Si la API responde `410`, presenta “Seguimiento expirado” en lugar
-  de confundirlo con una orden inexistente.
+- El ticket y el resumen Carta ya no incluyen enlaces de consulta. Tras el despliegue, los enlaces de comprobantes anteriores dejarán de mostrar el estado de la orden. El seguimiento interno sigue disponible en Órdenes.
 
 ## Acciones de tabla
 
