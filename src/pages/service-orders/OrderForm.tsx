@@ -1,4 +1,5 @@
-import { customDeviceTypeMaxLength, deviceTypeOptions, type DeviceTypeChoice } from './deviceTypes.ts'
+import { flushSync } from 'react-dom'
+import { normalizeDeviceType, customDeviceTypeMaxLength, deviceTypeOptions, type DeviceTypeChoice } from './deviceTypes.ts'
 import { useMemo, useState, type ComponentProps, type Dispatch, type SetStateAction } from 'react'
 import Swal from '../../ui/alerts.ts'
 import ActionIcon from '../../components/ActionIcon.tsx'
@@ -55,10 +56,31 @@ export default function OrderForm({
   formState, setFormState, permissions, isEditing, isReadOnly, isUpdateDirty, isSaving,
   customerOptions, technicianOptions, effectiveTechnicianId, allowClearTechnician,
   availableStatuses, today, deviceSelectorKey,
-  deviceTypeError, clearDeviceTypeError, onNewCustomer, addItemRow,
+  deviceTypeError: savedTypeError, clearDeviceTypeError, onNewCustomer, addItemRow,
   removeItemRow, onSubmit, onClose,
 }: Props) {
   const { canEditIntake, canEditManagement, canChangeStatus, canEditTechnical, canEditLaborCost, canSubmit } = permissions
+  const [attempted, setAttempted] = useState(false)
+  const validateIntake = attempted && !isEditing && canEditIntake
+  const missingProblem = validateIntake && !formState.problemDescription.trim()
+  const deviceTypeError = validateIntake && formState.deviceTypeChoice === 'other' && !normalizeDeviceType(formState.deviceType)
+    ? 'Escribe el tipo de equipo.'
+    : savedTypeError
+
+  const submit: Props['onSubmit'] = event => {
+    if (!isEditing) {
+      event.preventDefault()
+      // Render all messages before focusing the first visible control in form order.
+      flushSync(() => setAttempted(true))
+      const firstInvalid = event.currentTarget.querySelector<HTMLElement>('[aria-invalid="true"]:enabled')
+      if (firstInvalid) {
+        firstInvalid.focus()
+        return
+      }
+    }
+    return onSubmit(event)
+  }
+
   const [editingAmount, setEditingAmount] = useState(false)
   const itemsTotal = useMemo(() => {
     return (formState.items ?? []).reduce((sum, item) => {
@@ -72,7 +94,7 @@ export default function OrderForm({
     setFormState(prev => ({ ...prev, finalServiceAmount }))
 
   return (
-    <form className="modal-form-wrapper" onSubmit={onSubmit}>
+    <form className="modal-form-wrapper" noValidate={!isEditing} onSubmit={submit}>
       <div className="modal-scroll-area">
         <fieldset className="form-section">
           <legend>01 · Cliente y equipo</legend>
@@ -84,6 +106,7 @@ export default function OrderForm({
                 value={formState.customerId}
                 options={customerOptions}
                 required
+                showRequiredError={validateIntake}
                 disabled={!canEditIntake}
                 onSelect={customer => {
                   if (customer) setFormState(previous => ({ ...previous, customerId: customer.id }))
@@ -151,6 +174,7 @@ export default function OrderForm({
             )}
             <DeviceSelector
               key={`${deviceSelectorKey}-${formState.deviceTypeChoice}`}
+              showRequiredError={validateIntake}
               catalogEnabled={formState.deviceTypeChoice === 'CELULAR'}
               deviceBrand={formState.deviceBrand}
               deviceModel={formState.deviceModel}
@@ -170,6 +194,8 @@ export default function OrderForm({
               <textarea
                 rows={3}
                 placeholder="Describe el problema informado por el cliente"
+                aria-invalid={missingProblem || undefined}
+                aria-describedby={missingProblem ? 'order-problem-error' : undefined}
                 value={formState.problemDescription}
                 onChange={(event) =>
                   setFormState((prev) => ({ ...prev, problemDescription: event.target.value }))
@@ -177,6 +203,7 @@ export default function OrderForm({
                 required
                 disabled={!canEditIntake}
               />
+              {missingProblem && <small id="order-problem-error" role="alert" className="field-error">Describe la falla informada por el cliente.</small>}
             </label>
           </div>
         </fieldset>

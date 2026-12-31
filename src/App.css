@@ -1591,6 +1591,23 @@ body :is(.print-options-popup, .delete-order-popup) .swal2-actions .swal2-styled
   align-items: start;
 }
 
+.order-dialog-overlay form[novalidate] textarea[aria-invalid="true"] { border-color: var(--text-error); }
+@media (min-width: 540px) {
+  .modal-form-wrapper[novalidate] .order-customer:has(.field-error) {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    row-gap: 6px;
+  }
+  .modal-form-wrapper[novalidate] .order-customer:has(.field-error) > .field {
+    display: grid;
+    grid-template-rows: subgrid;
+    grid-row: 1 / span 3;
+  }
+  .modal-form-wrapper[novalidate] .order-customer > .btn { grid-area: 2 / 2; }
+}
+@media (max-width: 539px) {
+  .modal-form-wrapper[novalidate] .order-customer .field { flex-basis: 100%; }
+}
 .order-customer { display: flex; align-items: end; gap: 8px; }
 .order-customer .field { flex: 1; }
 .order-customer > .btn { min-height: 44px; flex: none; }

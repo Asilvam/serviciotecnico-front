@@ -18,6 +18,7 @@ type Props = {
   options: Option[]
   disabled?: boolean
   required?: boolean
+  showRequiredError?: boolean
   loading?: boolean
   loadingLabel?: string
   error?: string
@@ -39,7 +40,9 @@ export default function SearchSelect(props: Props) {
   const [menuLayout, setMenuLayout] = useState({ above: false, listHeight: 320, left: 0, top: 0, width: 0 })
   const [query, setQuery] = useState('')
   const [active, setActive] = useState(0)
-  const [invalid, setInvalid] = useState(false)
+  const [nativeInvalid, setInvalid] = useState(false)
+  const invalid = nativeInvalid || (props.showRequiredError && props.required && !props.value && !props.disabled)
+  const showMessage = invalid && !props.loading && !props.error
   const options = props.options.filter(option => matchesSelectOption(option, query, props.numericNameOnly))
   const current =
     props.options.find((option) => option.id === props.value)?.name ||
@@ -143,6 +146,8 @@ export default function SearchSelect(props: Props) {
         ref={trigger}
         type="button"
         className={`search-select-trigger${invalid ? ' is-invalid' : ''}`}
+        aria-invalid={invalid || undefined}
+        aria-describedby={showMessage ? `${id}-error` : undefined}
         aria-labelledby={`${id}-label ${id}-value`}
         aria-haspopup="listbox"
         aria-expanded={open}
@@ -184,7 +189,7 @@ export default function SearchSelect(props: Props) {
         </select>
       )}
       {!open && props.error && <small className="field-error" role="alert">{props.error}</small>}
-      {invalid && !props.loading && !props.error && <small role="alert">{props.placeholder}.</small>}
+      {showMessage && <small id={`${id}-error`} className={props.showRequiredError ? 'field-error' : undefined} role="alert">{props.placeholder}.</small>}
       {open && !props.disabled && (
         <div ref={popup} popover="manual" className="search-select-popup" style={{ left: menuLayout.left, width: menuLayout.width, top: menuLayout.above ? 'auto' : menuLayout.top, bottom: menuLayout.above ? menuLayout.top : 'auto', '--select-list-height': `${menuLayout.listHeight}px` } as React.CSSProperties}>
           {props.searchable !== false && (

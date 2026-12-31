@@ -16,6 +16,7 @@ type Values = {
 }
 type Props = Values & {
   catalogEnabled: boolean
+  showRequiredError?: boolean
   disabled: boolean
   onChange: (values: Values) => void
 }
@@ -64,6 +65,7 @@ export default function DeviceSelector(props: Props) {
     props.deviceBrandId || !props.deviceBrand ? 'catalog' : 'manual',
   )
   const catalogMode = props.catalogEnabled && mode === 'catalog' && !props.disabled
+  const missingBrand = props.showRequiredError && !props.disabled && !props.deviceBrand.trim()
   const brandId = props.deviceBrandId ?? ''
   const brands = useOptions('brand', '', catalogMode)
   const models = useOptions('model', brandId, catalogMode && Boolean(brandId))
@@ -85,6 +87,8 @@ export default function DeviceSelector(props: Props) {
           <input
             value={props.deviceBrand.toLocaleUpperCase('es')}
             required
+            aria-invalid={missingBrand || undefined}
+            aria-describedby={missingBrand ? 'order-brand-error' : undefined}
             disabled={props.disabled}
             onChange={(e) =>
               props.onChange({
@@ -95,6 +99,7 @@ export default function DeviceSelector(props: Props) {
               })
             }
           />
+          {missingBrand && <small id="order-brand-error" role="alert" className="field-error">Escribe la marca.</small>}
         </label>
         <label className="field">
           <span>Modelo</span>
@@ -136,6 +141,7 @@ export default function DeviceSelector(props: Props) {
         selectedName={brandId ? props.deviceBrand : ''}
         options={brands.items}
         required
+        showRequiredError={props.showRequiredError}
         loading={brands.loading}
         loadingLabel="Cargando marcas…"
         error={brands.error}

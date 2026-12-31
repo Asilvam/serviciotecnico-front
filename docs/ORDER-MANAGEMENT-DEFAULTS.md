@@ -21,3 +21,7 @@ Sin despliegue de esta mejora.
 Cliente utiliza el mismo selector con búsqueda integrada de Marca. Permite buscar por nombre o RUT y conserva el botón Nuevo cliente. La creación rápida mantiene seleccionado el cliente creado. Los clientes se ordenan alfabéticamente con comparación española, también al agregarlos sin recargar.
 
 Se normalizaron los nombres existentes en la base de la API al formato «Alejandro Silva Monsalve». Se revisaron 9 registros, se modificaron 3 y se conservaron 6 ya correctos. Se respaldaron los nombres e identificadores originales en una copia local privada antes de la actualización. No se cambiaron identificadores, RUT, contactos ni vínculos a órdenes. La misma función de formato se aplica en altas y ediciones futuras del servicio.
+
+## Validación de Nueva orden
+
+Al registrar, se muestran juntos los errores de cliente, tipo personalizado (Otro), marca y falla. El foco va al primer campo inválido. Los espacios solos no cuentan como texto. Corregir un campo retira su aviso y conserva la fecha elegida. El botón de nuevo cliente queda alineado con el selector o debajo en pantallas estrechas.
