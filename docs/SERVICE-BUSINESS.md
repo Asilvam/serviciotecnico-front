@@ -1,6 +1,6 @@
 # Datos del servicio técnico
 
-Desde el Dashboard, un administrador puede abrir **Datos del servicio técnico** y guardar el nombre comercial y el teléfono de atención. El nombre aparece en la barra superior y admite hasta tres líneas. El teléfono es opcional. Recepción y técnicos ven el nombre configurado. El acceso público de la portada devuelve únicamente el nombre comercial.
+Desde el Dashboard, un administrador puede abrir **Datos del servicio técnico** y guardar el nombre comercial y el teléfono de atención. El nombre aparece en la barra superior y admite hasta tres líneas. La primera línea es el título V16 y las demás aparecen debajo. Con una sola línea se conserva «Gestion de reparaciones». El encabezado cambia al confirmar la API el guardado, sin recargar la página. El teléfono es opcional. Recepción y técnicos ven el nombre configurado. El acceso público de la portada devuelve únicamente el nombre comercial.
 
 La API guarda la configuración en MongoDB e incorpora ambos datos al generar los documentos. El nombre comercial se imprime con espacios entre las líneas configuradas. El ticket térmico de 80 mm lleva el nombre y el teléfono al comienzo del encabezado. El resumen Carta muestra ambos datos en el encabezado y el número de orden a la derecha. Si no hay teléfono, se omite esa línea.
 

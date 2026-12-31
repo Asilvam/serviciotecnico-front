@@ -1,12 +1,15 @@
-import { useEffect, useRef, useState } from 'react'
+import { useContext, useEffect, useRef, useState } from 'react'
 import { Link, NavLink, useLocation } from 'react-router-dom'
 import { operationalLinks } from '../auth/operationalNavigation.ts'
 import { getSession } from '../auth/session.ts'
 import { useLogout } from '../auth/useLogout.ts'
+import { ServiceBusinessContext } from './serviceBusinessContext.ts'
 
 type Menu = 'account' | 'admin'
 
 export default function AppHeader({ publicView = false }: { publicView?: boolean }) {
+  const { name } = useContext(ServiceBusinessContext)
+  const [title, ...lines] = name.split('\n')
   const session = publicView ? null : getSession()
   const logout = useLogout()
   const { pathname } = useLocation()
@@ -42,7 +45,10 @@ export default function AppHeader({ publicView = false }: { publicView?: boolean
       <div className="container topbar-inner">
         <Link className="st-brand" to={session ? '/dashboard' : '/'}>
           <span aria-hidden="true">ST</span>
-          <div>Servicio Tecnico<small>Gestion de reparaciones</small></div>
+          <div>
+            {title}
+            <small>{lines.length ? lines.join('\n') : 'Gestion de reparaciones'}</small>
+          </div>
         </Link>
         {session ? (
           <div ref={account} className="st-menu">

@@ -47,6 +47,7 @@
 }
 
 .st-brand {
+  min-width: 0;
   display: flex;
   align-items: center;
   gap: 12px;
@@ -63,7 +64,11 @@
   border-radius: var(--radius-surface);
 }
 
+.st-brand > div { min-width: 0; overflow-wrap: anywhere; }
+.st-brand > span, .st-header .st-menu { flex-shrink: 0; }
+
 .st-brand small {
+  white-space: pre-line;
   display: block;
   color: var(--slate-600);
   font-size: var(--font-caption);
@@ -2153,7 +2158,7 @@ body .swal2-popup:is(.print-options-popup, .service-order-item-popup) {
 .admin-panel .form-actions small { color: var(--text-muted); margin-right: auto; }
 .admin-panel .form-actions button { min-height: 44px; }
 
-.settings-layout { display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr); gap: 20px; align-items: start; }
+.settings-layout { display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr); gap: 20px; align-items: stretch; }
 .settings-layout .settings-card { width: 100%; padding: 24px; box-shadow: none; }
 .settings-card h2 { margin: 0 0 18px; font-size: 1.0625rem; }
 .settings-card .field { margin-top: 18px; }

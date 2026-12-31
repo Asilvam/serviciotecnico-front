@@ -17,6 +17,7 @@ export default function ServiceBusinessPage() {
     const request = new AbortController()
     void serviceBusinessApi.getDetails(request.signal).then(data => {
       if (!request.signal.aborted) {
+        setName(data.name)
         setDetails(data)
         setSavedDetails(data)
       }
@@ -24,7 +25,7 @@ export default function ServiceBusinessPage() {
       if (!request.signal.aborted) setError('No se pudieron cargar los datos del servicio tecnico.')
     })
     return () => request.abort()
-  }, [attempt])
+  }, [attempt, setName])
 
   const name = details?.name.trim().split('\n').map(line => line.trim()).join('\n') ?? ''
   const nameLines = name.split('\n')
