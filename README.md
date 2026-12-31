@@ -9,18 +9,17 @@ Frontend en React + Vite para administrar trabajos de un servicio técnico de el
 
 ## Variables de entorno
 
-1. Copia `.env.example` a `.env`.
-2. Ajusta `VITE_SERVER_URL` segun tu entorno.
+Si aún no tienes `.env`, copia `.env.example` a `.env`. Define una sola `VITE_SERVER_URL` con la URL base de la API.
 
-```dotenv
-VITE_SERVER_URL=http://localhost:3500
-```
+| Entorno | VITE_SERVER_URL |
+|---|---|
+| Desarrollo en el mismo equipo | `http://localhost:3500` |
+| Preview de Cloudflare con cPanel | `https://luzinterior.org/api-st-v2` |
+| Producción | `https://api-st.serviciosasm.cl` |
 
-Si accedes desde otro equipo de la red (iPad, notebook, etc.), usa una URL alcanzable por ese equipo:
+En iPad u otro dispositivo usa una dirección accesible desde ese equipo. El origen del frontend debe estar permitido en `CORS_ORIGINS` de la API.
 
-```dotenv
-VITE_SERVER_URL=http://IP_DEL_SERVIDOR:3500
-```
+En Cloudflare Pages configura Preview y Production por separado. Vite incorpora la URL al compilar. Tras cambiarla, reinicia Vite en local o genera un nuevo despliegue en Pages. Las variables `VITE_*` son públicas. Nunca incluyas secretos de la API ni del agente.
 
 ## Scripts
 
@@ -28,6 +27,7 @@ VITE_SERVER_URL=http://IP_DEL_SERVIDOR:3500
 npm install
 npm run dev
 npm run lint
+npm run test:loading
 npm run build
 npm run preview
 ```
@@ -124,24 +124,14 @@ Pendiente -> En proceso -> Espera repuestos -> En proceso -> Completada -> Entre
 - El cierre de sesion pide confirmacion con SweetAlert2 a traves de un hook unificado y limpia `localStorage`.
 - El footer muestra la version de `package.json` via `__APP_VERSION__`.
 
-## Flujo de impresion de ordenes
+## Impresión de órdenes
 
-- Al crear una orden de servicio, el frontend permite elegir `No imprimir`,
-  `Ticket térmico (80 mm mediante Windows)` o `Resumen normal (Letter)`.
-- `No imprimir` es la opción inicial y no crea ningún trabajo.
-- Las otras opciones llaman `POST /service-orders/:id/print` enviando
-  `printerProfile`.
-- Desde el listado de ordenes tambien se puede disparar impresion manual por fila.
-- El backend no imprime automaticamente al crear la orden; la impresion es un paso manual y explicito.
-- La API responde `202` con un `jobId`; el frontend consulta el trabajo hasta saber si los datos llegaron al dispositivo, fallaron o quedaron con resultado incierto.
-- Según `printerProfile`, la interfaz comunica “ticket” para la térmica o
-  “resumen” para el PDF A4/Carta. Ambos se envían mediante la impresora
-  predeterminada del sistema; en Windows el ticket usa la cola RAW y espera su
-  resultado, sin acceso USB directo.
-- Si el agent está desconectado se muestra el `503` recibido, y si el hardware,
-  PDF o la cola RAW falla se presenta el error reportado por el agent.
-- Después de 30 segundos, `queued` o `printing` se muestran como trabajo aún activo y no como error. `unknown` pide revisar físicamente antes de reimprimir.
-- El ticket y el resumen Carta ya no incluyen enlaces de consulta. Tras el despliegue, los enlaces de comprobantes anteriores dejarán de mostrar el estado de la orden. El seguimiento interno sigue disponible en Órdenes.
+1. La API registra la orden antes de ofrecer la impresión. **Aceptar** cierra la confirmación. **Imprimir comprobante** abre el selector, también disponible desde el listado.
+2. Elige **Ticket térmico · 80 mm** o **Resumen · Carta**. Cancelar deja la orden intacta.
+3. El frontend envía `printerProfile` a `POST /service-orders/:id/print` y consulta el estado del trabajo con el `jobId` recibido. La aceptación del trabajo no acredita la salida física del papel.
+4. Si falla la impresión, reintenta sin crear otra orden. Si el resultado es incierto, revisa la cola y el papel antes de reenviar.
+
+Los comprobantes nuevos no incluyen QR ni enlace público. Al desplegar esta versión, los enlaces anteriores dejan de mostrar el estado. La gestión interna de órdenes sigue disponible.
 
 ## Acciones de tabla
 
